@@ -114,7 +114,8 @@ def ficha(ident):
     with transaccion(g.usuario["id"]) as con:
         c = buscar(con, ident)
         notas = con.execute("SELECT n.texto, n.creada, u.nombre AS autor FROM notas n "
-                            "JOIN usuarios u ON u.id = n.autor_id WHERE cliente_id = %s ORDER BY n.id DESC", (ident,)).fetchall()
+                            "JOIN usuarios u ON u.id = n.autor_id WHERE cliente_id = %s ORDER BY n.id DESC",
+                            (ident,)).fetchall()
         casos = con.execute("SELECT caso, titulo, prioridad, estado FROM incidencias WHERE cliente_id = %s "
                             "ORDER BY id DESC", (ident,)).fetchall()
         citas = con.execute("SELECT inicio, motivo, estado FROM citas WHERE cliente_id = %s ORDER BY inicio DESC",
