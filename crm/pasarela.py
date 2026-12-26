@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 from flask import Blueprint, request
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from .bd import anotar, transaccion
 
@@ -42,13 +42,19 @@ class Argumentos(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def anio_razonable(valor):
+    if not 2000 <= valor.year <= 2100:
+        raise ValueError("año fuera de rango")
+    return valor
+
+
 class ConsultarDisponibilidad(Argumentos):
     dia: date
 
 
 class CrearCita(Argumentos):
     telefono: Telefono
-    inicio: datetime
+    inicio: Annotated[datetime, AfterValidator(anio_razonable)]
     motivo: Texto
     confirmada: Literal[True]          # el cliente ha dicho que sí
 
@@ -202,6 +208,11 @@ ACCIONES = {
 }
 
 
+def guardable(texto):
+    """Falso si hay caracteres nulos o medios caracteres Unicode, que PostgreSQL rechaza."""
+    return "\x00" not in texto and not re.search(r"[\ud800-\udfff]", texto)
+
+
 def huella_token(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -251,7 +262,9 @@ def ejecutar_accion():
     accion, argumentos, clave = datos.get("accion"), datos.get("argumentos", {}), datos.get("clave")
     if not isinstance(accion, str) or not isinstance(clave, str) or not re.fullmatch(r"[\w.:-]{8,80}", clave):
         return {"error": "hacen falta «accion» y una «clave» única de 8 a 80 caracteres"}, 400
-    pedido = json.dumps([accion, argumentos], sort_keys=True, ensure_ascii=False)
+    pedido = json.dumps([accion, argumentos], sort_keys=True, ensure_ascii=False).replace("\\u0000", "\x00")
+    if not guardable(pedido):
+        return {"error": "la petición contiene caracteres que no se admiten"}, 400
     huella = hashlib.sha256(pedido.encode()).hexdigest()
     actor = f"agente:{agente['nombre']}"
     # Actúa con el alcance de su responsable, recortado por los permisos del agente

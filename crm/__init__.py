@@ -3,7 +3,7 @@ import os
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
-from flask import Flask, flash, redirect, render_template, request, url_for
+from flask import Flask, abort, flash, redirect, render_template, request, url_for
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
 from . import clientes, panel, pasarela, sesion
@@ -35,6 +35,12 @@ def crear_app(**ajustes):
     def fecha(valor, formato="%d/%m/%Y %H:%M"):
         return valor.astimezone(ZoneInfo("Europe/Madrid")).strftime(formato) if valor else ""
 
+    @app.before_request
+    def texto_guardable():
+        """PostgreSQL no admite el carácter nulo. Se rechaza aquí para no repetir la comprobación en cada campo."""
+        if any("\x00" in v for _, v in request.values.items(multi=True)):
+            abort(400)
+
     @app.get("/salud")
     def salud():
         try:
@@ -59,6 +65,11 @@ def crear_app(**ajustes):
     def sin_csrf(e):
         return render_template("error.html", titulo="Petición no válida",
                                texto="El formulario ha caducado o no viene de esta aplicación."), 400
+
+    @app.errorhandler(400)
+    def no_valida(e):
+        return render_template("error.html", titulo="Petición no válida",
+                               texto="Los datos contienen caracteres que no se admiten."), 400
 
     @app.errorhandler(403)
     def prohibido(e):
