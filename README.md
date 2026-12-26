@@ -26,6 +26,19 @@ docker compose -f compose.pruebas.yaml down -v
 
 Usan una base de datos desechable en memoria.
 
+## Validación y despliegue
+
+`bash ci/validar.sh todo` pasa el lint, las pruebas, el escaneo de dependencias (pip-audit), el de secretos en todo el historial (gitleaks) y el de la imagen (Trivy). También comprueba que el contenedor no es root, que está sano y que la imagen no lleva claves. GitHub Actions ejecuta lo mismo en cada PR y en `main`.
+
+`despliegue/desplegar.sh` instala una versión en un servidor con Docker, sin sudo:
+
+1. Comprueba memoria, disco y puerto antes de cambiar nada.
+2. Crea las claves en el propio servidor la primera vez.
+3. Guarda una copia de la base de datos y aplica las migraciones con la versión anterior en marcha.
+4. Cambia de versión. Si la nueva no arranca, vuelve sola a la anterior.
+
+Volver atrás una versión no deshace las migraciones: tienen que ser compatibles con la versión anterior. Para eso está la copia.
+
 ## Arquitectura
 
 ```mermaid
@@ -60,6 +73,7 @@ Límite conocido: quien pudiera ejecutar SQL arbitrario como `crm_app` podría c
 |---|---|---|
 | No tuvo en cuenta el carácter nulo ni los años extremos: error 500 en la web y en la pasarela | Peticiones con valores extremos, antes de la entrega | Prueba que lo reproduce (`fallo-rojo`) y arreglo (`fallo-verde`) |
 | Buscaba clientes por teléfono comparando en cada sitio de una forma | Al programar el aviso de repetidos | Una sola función en la base de datos, `ultimas_cifras` |
+| Dejaba `pip` en la imagen final, con cinco avisos altos en sus bibliotecas internas | Escaneo con Trivy | Se desinstala: la web no lo necesita |
 
 ## Historia de las pruebas
 

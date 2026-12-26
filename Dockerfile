@@ -13,6 +13,8 @@ USER crm
 CMD ["python", "-m", "pytest", "-v", "-p", "no:cacheprovider"]
 
 FROM base AS final
+# pip no hace falta para servir la web y arrastra bibliotecas con avisos de seguridad
+RUN pip uninstall -y --root-user-action=ignore pip
 COPY migraciones ./migraciones
 COPY crm ./crm
 USER crm

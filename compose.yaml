@@ -2,7 +2,7 @@ name: pi5-crm
 
 x-crm: &crm
   build: {context: ., target: final}
-  image: pi5-crm:local
+  image: pi5-crm:${VERSION_CRM:-local}
   networks: [interna]
   read_only: true
   tmpfs: [/tmp]
