@@ -33,6 +33,14 @@ def buscar(con, ident):
     return c or abort(404)
 
 
+def repetido(con, datos):
+    """Primer cliente visible con el mismo teléfono o correo."""
+    return con.execute(
+        "SELECT id, nombre FROM clientes WHERE (%(t)s <> '' AND ultimas_cifras(telefono) = ultimas_cifras(%(t)s)) "
+        "OR (%(c)s <> '' AND lower(correo) = lower(%(c)s)) ORDER BY id LIMIT 1",
+        {"t": datos["telefono"], "c": datos["correo"]}).fetchone()
+
+
 @bp.get("/clientes")
 @con_sesion
 def lista():
@@ -50,19 +58,24 @@ def lista():
 @bp.route("/clientes/nuevo", methods=["GET", "POST"])
 @con_sesion
 def nuevo():
-    datos, errores = {"estado": "potencial"}, {}
+    datos, errores, otro = {"estado": "potencial"}, {}, None
     if request.method == "POST":
         datos, errores = validar(request.form)
         if not errores:
             with transaccion(g.usuario["id"]) as con:
-                ident = con.execute(
-                    "INSERT INTO clientes (nombre, correo, telefono, estado, propietario_id) "
-                    "VALUES (%(nombre)s, %(correo)s, %(telefono)s, %(estado)s, usuario_actual()) RETURNING id",
-                    datos).fetchone()["id"]
-                anotar(con, f"usuario:{g.usuario['nombre']}", "alta de cliente", "permitida", datos={"cliente": ident})
-            flash("Cliente creado.", "bien")
-            return redirect(url_for("clientes.ficha", ident=ident))
-    return render_template("cliente_form.html", c=datos, errores=errores, estados=ESTADOS), 422 if errores else 200
+                otro = None if request.form.get("repetido") else repetido(con, datos)
+                if not otro:
+                    ident = con.execute(
+                        "INSERT INTO clientes (nombre, correo, telefono, estado, propietario_id) "
+                        "VALUES (%(nombre)s, %(correo)s, %(telefono)s, %(estado)s, usuario_actual()) RETURNING id",
+                        datos).fetchone()["id"]
+                    anotar(con, f"usuario:{g.usuario['nombre']}", "alta de cliente", "permitida",
+                           datos={"cliente": ident})
+            if not otro:
+                flash("Cliente creado.", "bien")
+                return redirect(url_for("clientes.ficha", ident=ident))
+    codigo = 422 if errores else 409 if otro else 200
+    return render_template("cliente_form.html", c=datos, errores=errores, estados=ESTADOS, otro=otro), codigo
 
 
 @bp.route("/clientes/<int:ident>/editar", methods=["GET", "POST"])

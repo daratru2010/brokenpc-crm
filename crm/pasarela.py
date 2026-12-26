@@ -119,9 +119,8 @@ def huecos(con, dia):
 
 
 def cliente_por_telefono(con, telefono):
-    cifras = re.sub(r"\D", "", telefono)[-9:]
-    c = con.execute("SELECT id FROM clientes WHERE right(regexp_replace(telefono, '\\D', '', 'g'), 9) = %s "
-                    "ORDER BY id LIMIT 1", (cifras,)).fetchone()
+    c = con.execute("SELECT id FROM clientes WHERE ultimas_cifras(telefono) = ultimas_cifras(%s) ORDER BY id LIMIT 1",
+                    (telefono,)).fetchone()
     if not c:
         raise Rechazo(404, "no hay ningún cliente con ese teléfono")
     return c["id"]

@@ -10,6 +10,8 @@
   {{ campo('nombre', 'Nombre') }}{{ campo('correo', 'Correo', 'email') }}{{ campo('telefono', 'Teléfono', 'tel') }}
   <label>Estado <select name="estado">{% for e in estados %}<option {% if e == c.estado %}selected{% endif %}>{{ e }}</option>{% endfor %}</select>
   {% if errores.estado %}<small class="mal">{{ errores.estado }}</small>{% endif %}</label>
+  {% if otro %}<p class="aviso">Ya tienes a <a href="{{ url_for('clientes.ficha', ident=otro.id) }}">{{ otro.nombre }}</a> con ese teléfono o correo.</p>
+  <label class="casilla"><input type="checkbox" name="repetido" value="1"> Crearlo de todas formas</label>{% endif %}
   <p class="acciones"><button>Guardar</button> <a href="{{ url_for('clientes.ficha', ident=c.id) if c.id else url_for('clientes.lista') }}">Cancelar</a></p>
 </form>
 {% endblock %}

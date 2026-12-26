@@ -76,3 +76,4 @@ fieldset { border: 0; padding: 0; margin: 0 0 1rem; } legend { font-weight: 600;
   .lateral { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--linea); }
   nav { flex-direction: row; flex-wrap: wrap; } .grupo { display: none; } .quien { margin-top: .5rem; }
 }
+.casilla { display: flex; gap: .5rem; align-items: center; } .casilla input { width: auto; margin: 0; }
