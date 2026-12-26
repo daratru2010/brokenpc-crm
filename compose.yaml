@@ -43,6 +43,7 @@ services:
     <<: *crm
     environment:
       BD_APP: postgresql://crm_app:${CLAVE_BD_APP}@bd/crm
+      VERSION_CRM: ${VERSION_CRM:-local}
       FLASK_SECRET_KEY: ${FLASK_SECRET_KEY:?falta en .env}
     networks: [interna, salida]
     ports: ["127.0.0.1:${PUERTO_CRM:-8090}:8000"]

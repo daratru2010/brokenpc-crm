@@ -71,7 +71,7 @@ def test_reserva_y_hueco_ocupado(entrar, dueno):
 
 def test_cabeceras_y_salud(app):
     c = app.test_client()
-    assert c.get("/salud").json == {"estado": "correcto"}
+    assert c.get("/salud").json["estado"] == "correcto"
     r = c.get("/entrar")
     assert "default-src 'none'" in r.headers["Content-Security-Policy"]
     assert "HttpOnly" in r.headers["Set-Cookie"] and "SameSite=Lax" in r.headers["Set-Cookie"]

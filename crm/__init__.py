@@ -49,7 +49,7 @@ def crear_app(**ajustes):
         except Exception:
             app.logger.exception("base de datos no disponible")
             return {"estado": "sin base de datos"}, 503
-        return {"estado": "correcto"}
+        return {"estado": "correcto", "version": os.environ.get("VERSION_CRM", "local")}
 
     @app.after_request
     def cabeceras(r):
