@@ -56,6 +56,8 @@ La pasarela comprueba, en este orden: credencial, parada de emergencia, revocaci
 | `migraciones/` | Esquema, permisos por fila y cambios posteriores |
 | `crm/pasarela.py` | Acciones de los agentes y sus controles |
 | `crm/clientes.py`, `crm/panel.py` | Páginas del CRM y panel de control |
+| `crm/agentes.py` | Alta de agentes y emisión de sus credenciales |
+| `.claude/agents/` | Subagentes de Claude Code: coordinador, desarrollo, pruebas y revisión |
 | `crm/preparar.py` | Migraciones y datos ficticios; se puede repetir |
 
 ## Seguridad
