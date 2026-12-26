@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block cuerpo %}
+<h1>Resumen</h1>
+<dl class="cifras">
+  <div><dt>Incidencias sin cerrar</dt><dd>{{ n.abiertas }}</dd></div>
+  <div><dt>Citas de hoy</dt><dd>{{ n.citas_hoy }}</dd></div>
+  <div><dt>Clientes que ves</dt><dd>{{ n.clientes }}</dd></div>
+  {% if g.usuario.rol == 'responsable' %}
+  <div><dt>Por autorizar</dt><dd>{{ pendientes }}</dd></div>
+  <div><dt>Agentes activos</dt><dd>{{ 0 if parada else n.agentes }}</dd></div>
+  {% endif %}
+</dl>
+<h2>Incidencias por prioridad</h2>
+{% if casos %}<div class="tabla"><table>
+<tr><th>Caso</th><th>Cliente</th><th>Problema</th><th>Prioridad</th><th>Estado</th></tr>
+{% for i in casos %}<tr><td><a class="mono" href="{{ url_for('clientes.incidencia', caso=i.caso) }}">{{ i.caso }}</a></td><td>{{ i.cliente }}</td><td>{{ i.titulo }}</td><td><span class="p-{{ i.prioridad }}">{{ i.prioridad }}</span></td><td>{{ i.estado }}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="vacio">No hay incidencias sin cerrar.</p>{% endif %}
+<h2>Próximas citas</h2>
+{% if citas %}<div class="tabla"><table>
+<tr><th>Cuándo</th><th>Cliente</th><th>Motivo</th></tr>
+{% for c in citas %}<tr><td class="num">{{ c.inicio|fecha }}</td><td>{{ c.cliente }}</td><td>{{ c.motivo }}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="vacio">No hay citas próximas.</p>{% endif %}
+{% endblock %}

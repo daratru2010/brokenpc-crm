@@ -1,0 +1,319 @@
+"""Pasarela de acciones: única entrada de los agentes al CRM.
+
+Orden de los controles: identidad, parada de emergencia, revocación, permiso,
+límite de uso, argumentos, aprobación humana, ejecución y filtro de salida.
+Cada decisión queda en el registro.
+"""
+import hashlib
+import json
+import re
+from datetime import date, datetime, time, timedelta
+from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
+
+import psycopg
+from flask import Blueprint, request
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+
+from .bd import anotar, transaccion
+
+bp = Blueprint("pasarela", __name__)
+MADRID = ZoneInfo("Europe/Madrid")
+APERTURA, CIERRE, DURACION = time(9), time(18), timedelta(minutes=30)
+MAX_POR_MINUTO = 30
+Texto = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=160,
+                                         pattern=r"^[^\x00-\x1f]+$")]
+Largo = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000, pattern=r"^[^\x00]*$")]
+Correo = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=120,
+                                          pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+Telefono = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9 ]{9,16}$")]
+Caso = Annotated[str, StringConstraints(pattern=r"^INC-[0-9]{4,8}$")]
+
+SENSIBLE = [
+    (re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), "[correo]"),
+    (re.compile(r"\b[A-Z]{2}\d{2}(?: ?\d{4}){5}\b"), "[cuenta]"),
+    (re.compile(r"(?<![\d-])(?:\+34 ?)?[6789]\d{2}[ -]?\d{3}[ -]?\d{3}(?!\d)"), "[teléfono]"),
+    (re.compile(r"\b(?:sk|ghp|pi5)[-_][\w-]{12,}"), "[credencial]"),
+]
+
+
+class Argumentos(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ConsultarDisponibilidad(Argumentos):
+    dia: date
+
+
+class CrearCita(Argumentos):
+    telefono: Telefono
+    inicio: datetime
+    motivo: Texto
+    confirmada: Literal[True]          # el cliente ha dicho que sí
+
+
+class CrearIncidencia(Argumentos):
+    telefono: Telefono
+    titulo: Texto
+    descripcion: Largo = ""
+    prioridad: Literal["baja", "media", "alta"] = "media"
+
+
+class ConsultarIncidencia(Argumentos):
+    caso: Caso
+
+
+class CrearLead(Argumentos):
+    nombre: Texto
+    correo: Correo
+    telefono: Telefono | Literal[""] = ""
+    mensaje: Largo = ""
+
+
+class ProponerReparacion(Argumentos):
+    caso: Caso
+    averia: Texto
+    plan: Largo
+    ensayo_superado: Literal[True]     # sin ensayo correcto no se pide permiso
+
+
+class RegistrarConsumo(Argumentos):
+    modelo: Texto
+    tokens_entrada: int = Field(ge=0, le=10_000_000)
+    tokens_salida: int = Field(ge=0, le=10_000_000)
+    latencia_ms: int = Field(ge=0, le=3_600_000)
+    medido: bool
+
+
+class Rechazo(Exception):
+    def __init__(self, codigo, motivo):
+        super().__init__(motivo)
+        self.codigo, self.motivo = codigo, motivo
+
+
+def filtrar(valor):
+    """Quita datos personales y credenciales de lo que se devuelve a un agente o se registra."""
+    if isinstance(valor, dict):
+        return {k: filtrar(v) for k, v in valor.items()}
+    if isinstance(valor, list):
+        return [filtrar(v) for v in valor]
+    if isinstance(valor, str):
+        for patron, marca in SENSIBLE:
+            valor = patron.sub(marca, valor)
+    return valor
+
+
+def huecos(con, dia):
+    desde = datetime.combine(dia, APERTURA, MADRID)
+    hasta = datetime.combine(dia, CIERRE, MADRID)
+    if dia.weekday() > 4:
+        return []
+    ocupadas = con.execute("SELECT inicio, fin FROM horas_ocupadas(%s, %s)", (desde, hasta)).fetchall()
+    libres, inicio, ahora = [], desde, datetime.now(MADRID)
+    while inicio < hasta:
+        if inicio > ahora and not any(o["inicio"] < inicio + DURACION and o["fin"] > inicio for o in ocupadas):
+            libres.append(inicio)
+        inicio += DURACION
+    return libres
+
+
+def cliente_por_telefono(con, telefono):
+    cifras = re.sub(r"\D", "", telefono)[-9:]
+    c = con.execute("SELECT id FROM clientes WHERE right(regexp_replace(telefono, '\\D', '', 'g'), 9) = %s "
+                    "ORDER BY id LIMIT 1", (cifras,)).fetchone()
+    if not c:
+        raise Rechazo(404, "no hay ningún cliente con ese teléfono")
+    return c["id"]
+
+
+def consultar_disponibilidad(con, agente, a):
+    return {"dia": a.dia.isoformat(), "huecos": [h.strftime("%H:%M") for h in huecos(con, a.dia)]}
+
+
+def reservar(con, cliente_id, inicio, motivo, origen):
+    """Alta de cita común al panel y a los agentes."""
+    inicio = inicio.replace(tzinfo=MADRID) if inicio.tzinfo is None else inicio.astimezone(MADRID)
+    if inicio not in huecos(con, inicio.date()):
+        raise Rechazo(409, "ese hueco no está disponible")
+    try:
+        with con.transaction():
+            con.execute("INSERT INTO citas (cliente_id, inicio, fin, motivo, origen) VALUES (%s, %s, %s, %s, %s)",
+                        (cliente_id, inicio, inicio + DURACION, motivo, origen))
+    except psycopg.errors.ExclusionViolation:
+        raise Rechazo(409, "ese hueco se acaba de ocupar") from None
+    return inicio
+
+
+def crear_cita(con, agente, a):
+    inicio = reservar(con, cliente_por_telefono(con, a.telefono), a.inicio, a.motivo, agente["nombre"])
+    return {"cita": inicio.strftime("%d/%m/%Y %H:%M"), "motivo": a.motivo}
+
+
+def crear_incidencia(con, agente, a):
+    f = con.execute("INSERT INTO incidencias (cliente_id, titulo, descripcion, prioridad, origen) "
+                    "VALUES (%s, %s, %s, %s, %s) RETURNING caso",
+                    (cliente_por_telefono(con, a.telefono), a.titulo, a.descripcion, a.prioridad,
+                     agente["nombre"])).fetchone()
+    return {"caso": f["caso"]}
+
+
+def consultar_incidencia(con, agente, a):
+    f = con.execute("SELECT caso, titulo, descripcion, prioridad, estado FROM incidencias WHERE caso = %s",
+                    (a.caso,)).fetchone()
+    if not f:
+        raise Rechazo(404, "ese caso no existe")
+    return f
+
+
+def crear_lead(con, agente, a):
+    f = con.execute("INSERT INTO clientes (nombre, correo, telefono, estado, propietario_id) "
+                    "VALUES (%s, %s, %s, 'potencial', usuario_actual()) RETURNING id",
+                    (a.nombre, a.correo, a.telefono)).fetchone()
+    if a.mensaje:
+        con.execute("INSERT INTO notas (cliente_id, autor_id, texto) VALUES (%s, usuario_actual(), %s)",
+                    (f["id"], a.mensaje))
+    return {"cliente_id": f["id"]}
+
+
+def proponer_reparacion(con, agente, a):
+    """Al aprobarse, el caso pasa a «en curso». La reparación la ejecuta el ensayador en el laboratorio."""
+    f = con.execute("UPDATE incidencias SET estado = 'en curso' WHERE caso = %s RETURNING caso", (a.caso,)).fetchone()
+    if not f:
+        raise Rechazo(404, "ese caso no existe")
+    return {"caso": f["caso"], "autorizada": True}
+
+
+def registrar_consumo(con, agente, a):
+    con.execute("INSERT INTO consumo (agente_id, modelo, tokens_entrada, tokens_salida, latencia_ms, medido) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (agente["id"], a.modelo, a.tokens_entrada, a.tokens_salida, a.latencia_ms, a.medido))
+    return {"anotado": True}
+
+
+# acción: argumentos, función y, si necesita permiso humano, el efecto que se muestra a quien aprueba
+ACCIONES = {
+    "consultar_disponibilidad": (ConsultarDisponibilidad, consultar_disponibilidad, None),
+    "crear_cita": (CrearCita, crear_cita, None),
+    "crear_incidencia": (CrearIncidencia, crear_incidencia, None),
+    "consultar_incidencia": (ConsultarIncidencia, consultar_incidencia, None),
+    "registrar_consumo": (RegistrarConsumo, registrar_consumo, None),
+    "crear_lead": (CrearLead, crear_lead, "Da de alta a «{nombre}» como cliente potencial"),
+    "proponer_reparacion": (ProponerReparacion, proponer_reparacion, "Autoriza reparar {caso}: {averia}"),
+}
+
+
+def huella_token(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def errores_legibles(e):
+    return "; ".join(f"{'.'.join(map(str, x['loc'])) or 'argumentos'}: {x['type']}" for x in e.errors())[:300]
+
+
+def procesar(con, agente, accion, argumentos, clave):
+    """Devuelve (código HTTP, decisión, motivo, cuerpo)."""
+    if con.execute("SELECT parada_emergencia FROM ajustes").fetchone()["parada_emergencia"]:
+        raise Rechazo(503, "parada de emergencia activada")
+    if not agente["activo"]:
+        raise Rechazo(403, "agente revocado")
+    if accion not in ACCIONES or accion not in agente["permisos"]:
+        raise Rechazo(403, "acción no permitida para este agente")
+    recientes = con.execute("SELECT count(*) AS n FROM registro WHERE actor = %s "
+                            "AND momento > now() - interval '1 minute'",
+                            (f"agente:{agente['nombre']}",)).fetchone()["n"]
+    if recientes >= MAX_POR_MINUTO:
+        raise Rechazo(429, "demasiadas peticiones en un minuto")
+    esquema, funcion, efecto = ACCIONES[accion]
+    try:
+        a = esquema.model_validate(argumentos)
+    except ValidationError as e:
+        raise Rechazo(422, f"argumentos no válidos: {errores_legibles(e)}") from None
+    if efecto:
+        s = con.execute("INSERT INTO solicitudes (agente_id, accion, argumentos, efecto, clave) "
+                        "VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                        (agente["id"], accion, Jsonb(a.model_dump(mode="json")), efecto.format(**a.model_dump()),
+                         clave)).fetchone()
+        return 202, "pendiente", "espera aprobación humana", {"solicitud": s["id"], "estado": "pendiente"}
+    return 200, "permitida", "", filtrar(funcion(con, agente, a))
+
+
+@bp.post("/api/acciones")
+def ejecutar_accion():
+    token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+    with transaccion() as con:
+        agente = con.execute("SELECT * FROM buscar_agente(%s)", (huella_token(token),)).fetchone() if token else None
+        if not agente:
+            anotar(con, "desconocido", "acceso de agente", "denegada", "credencial no válida")
+            con.commit()
+            return {"error": "credencial no válida"}, 401
+    datos = request.get_json(silent=True)
+    datos = datos if isinstance(datos, dict) else {}
+    accion, argumentos, clave = datos.get("accion"), datos.get("argumentos", {}), datos.get("clave")
+    if not isinstance(accion, str) or not isinstance(clave, str) or not re.fullmatch(r"[\w.:-]{8,80}", clave):
+        return {"error": "hacen falta «accion» y una «clave» única de 8 a 80 caracteres"}, 400
+    pedido = json.dumps([accion, argumentos], sort_keys=True, ensure_ascii=False)
+    huella = hashlib.sha256(pedido.encode()).hexdigest()
+    actor = f"agente:{agente['nombre']}"
+    # Actúa con el alcance de su responsable, recortado por los permisos del agente
+    with transaccion(agente["responsable_id"]) as con:
+        nueva = con.execute("INSERT INTO respuestas (agente_id, clave, huella) VALUES (%s, %s, %s) "
+                            "ON CONFLICT DO NOTHING RETURNING clave", (agente["id"], clave, huella)).fetchone()
+        if not nueva:
+            previa = con.execute("SELECT * FROM respuestas WHERE agente_id = %s AND clave = %s",
+                                 (agente["id"], clave)).fetchone()
+            if previa["huella"] != huella:
+                return {"error": "esa clave ya se usó con otra petición"}, 409
+            return {**previa["cuerpo"], "repetida": True}, previa["codigo"]
+        try:
+            with con.transaction():
+                codigo, decision, motivo, cuerpo = procesar(con, agente, accion, argumentos, clave)
+        except Rechazo as r:
+            codigo, decision, motivo, cuerpo = r.codigo, "denegada", r.motivo, {"error": r.motivo}
+        caso = cuerpo.get("caso") or (argumentos.get("caso") if isinstance(argumentos, dict) else None)
+        anotar(con, actor, accion[:80], decision, motivo, str(caso)[:20] if caso else None,
+               {"argumentos": filtrar(argumentos), "codigo": codigo})
+        con.execute("UPDATE agentes SET ultima_actividad = now() WHERE id = %s", (agente["id"],))
+        if codigo in (429, 503):       # situación pasajera: se puede reintentar con la misma clave
+            con.execute("DELETE FROM respuestas WHERE agente_id = %s AND clave = %s", (agente["id"], clave))
+        else:
+            con.execute("UPDATE respuestas SET codigo = %s, cuerpo = %s WHERE agente_id = %s AND clave = %s",
+                        (codigo, Jsonb(cuerpo), agente["id"], clave))
+    return cuerpo, codigo
+
+
+@bp.get("/api/solicitudes/<int:ident>")
+def ver_solicitud(ident):
+    """El agente consulta si ya le han contestado. Solo ve las suyas."""
+    token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+    with transaccion() as con:
+        agente = con.execute("SELECT * FROM buscar_agente(%s)", (huella_token(token),)).fetchone() if token else None
+    if not agente:
+        return {"error": "credencial no válida"}, 401
+    with transaccion(agente["responsable_id"]) as con:
+        s = con.execute("SELECT id, accion, estado, motivo, resultado FROM solicitudes "
+                        "WHERE id = %s AND agente_id = %s",
+                        (ident, agente["id"])).fetchone()
+    return (filtrar(s), 200) if s else ({"error": "no existe"}, 404)
+
+
+def decidir(con, usuario, ident, aprobar, motivo=""):
+    """Decisión humana. La condición sobre el estado hace que solo valga la primera."""
+    if con.execute("SELECT parada_emergencia FROM ajustes").fetchone()["parada_emergencia"] and aprobar:
+        raise Rechazo(503, "parada de emergencia activada")
+    s = con.execute("UPDATE solicitudes SET estado = %s, decidida_por = %s, decidida = now(), motivo = %s "
+                    "WHERE id = %s AND estado = 'pendiente' RETURNING *",
+                    ("aprobada" if aprobar else "rechazada", usuario["id"], motivo, ident)).fetchone()
+    if not s:
+        raise Rechazo(409, "esa solicitud no existe o ya estaba decidida")
+    resultado = {}
+    if aprobar:
+        agente = con.execute("SELECT id, nombre, activo FROM agentes WHERE id = %s", (s["agente_id"],)).fetchone()
+        if not agente["activo"]:
+            raise Rechazo(403, "el agente que lo pidió está revocado")
+        esquema, funcion, _ = ACCIONES[s["accion"]]
+        resultado = funcion(con, agente, esquema.model_validate(s["argumentos"]))
+        con.execute("UPDATE solicitudes SET resultado = %s WHERE id = %s", (Jsonb(resultado), ident))
+    anotar(con, f"usuario:{usuario['nombre']}", s["accion"], "aprobada" if aprobar else "rechazada", motivo,
+           s["argumentos"].get("caso"), {"solicitud": ident})
+    return resultado

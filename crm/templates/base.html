@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block titulo %}Resumen{% endblock %} · BrokenPC Solutions</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+</head>
+<body>
+{% macro enlace(destino, texto, n=0) %}
+<a href="{{ url_for(destino) }}" {% if request.endpoint == destino %}aria-current="page"{% endif %}>{{ texto }}{% if n %} <b class="cuenta">{{ n }}</b>{% endif %}</a>
+{% endmacro %}
+{% if g.usuario %}
+<header class="lateral">
+  <p class="marca">BrokenPC <span>Solutions</span></p>
+  <nav aria-label="Principal">
+    {{ enlace('panel.resumen', 'Resumen') }}
+    {{ enlace('clientes.lista', 'Clientes') }}
+    {{ enlace('clientes.incidencias', 'Incidencias') }}
+    {{ enlace('clientes.citas', 'Citas') }}
+    {% if g.usuario.rol == 'responsable' %}
+    <p class="grupo">Control de la IA</p>
+    {{ enlace('panel.autorizaciones', 'Autorizaciones', pendientes) }}
+    {{ enlace('panel.agentes', 'Agentes') }}
+    {{ enlace('panel.consumo', 'Consumo') }}
+    {{ enlace('panel.registro', 'Registro') }}
+    {{ enlace('panel.servicios', 'Servicios') }}
+    {% endif %}
+  </nav>
+  <form class="quien" method="post" action="{{ url_for('sesion.salir') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <span>{{ g.usuario.nombre }}<small>{{ g.usuario.rol }}</small></span>
+    <button class="plano">Salir</button>
+  </form>
+</header>
+{% endif %}
+<main {% if not g.usuario %}class="solo"{% endif %}>
+{% if parada %}<p class="parada" role="status">Parada de emergencia activa: ningún agente puede actuar.</p>{% endif %}
+{% for tipo, texto in get_flashed_messages(with_categories=true) %}<p class="aviso {{ tipo }}" role="status">{{ texto }}</p>{% endfor %}
+{% block cuerpo %}{% endblock %}
+<footer>Empresa y datos ficticios. Práctica PI-5 de ASIR.</footer>
+</main>
+</body>
+</html>

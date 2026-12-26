@@ -1,0 +1,6 @@
+{% extends 'base.html' %}{% block titulo %}Registro{% endblock %}
+{% block cuerpo %}<div class="cabecera"><h1>Registro</h1><a class="boton plano" href="{{ url_for('panel.registro', q=q, csv=1) }}">Descargar CSV</a></div>
+<form class="filtros"><label>Filtrar <input name="q" type="search" value="{{ q }}" placeholder="Agente, acción o caso"></label><button class="plano">Filtrar</button></form>
+{% if filas %}<div class="tabla"><table><tr><th>Cuándo</th><th>Quién</th><th>Acción</th><th>Decisión</th><th>Motivo</th><th>Caso</th></tr>
+{% for r in filas %}<tr><td class="num">{{ r.momento|fecha('%d/%m/%Y %H:%M:%S') }}</td><td>{{ r.actor }}</td><td>{{ r.accion|replace('_', ' ') }}</td><td><span class="{{ 'mal' if r.decision == 'denegada' }}">{{ r.decision }}</span></td><td>{{ r.motivo }}</td><td class="mono">{{ r.caso or '' }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="vacio">Nada coincide con el filtro.</p>{% endif %}{% endblock %}

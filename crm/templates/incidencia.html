@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% block titulo %}{{ i.caso }}{% endblock %}
+{% block cuerpo %}
+<p class="mono">{{ i.caso }}</p><h1>{{ i.titulo }}</h1>
+<dl class="ficha"><div><dt>Cliente</dt><dd><a href="{{ url_for('clientes.ficha', ident=i.cliente_id) }}">{{ i.cliente }}</a></dd></div>
+<div><dt>Prioridad</dt><dd><span class="p-{{ i.prioridad }}">{{ i.prioridad }}</span></dd></div><div><dt>Origen</dt><dd>{{ i.origen }}</dd></div><div><dt>Abierta</dt><dd>{{ i.creada|fecha }}</dd></div></dl>
+{% if i.descripcion %}<p class="texto">{{ i.descripcion }}</p>{% endif %}
+<form method="post" class="filtros"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>Estado <select name="estado">{% for e in estados %}<option {% if e == i.estado %}selected{% endif %}>{{ e }}</option>{% endfor %}</select></label><button>Cambiar estado</button></form>
+{% if g.usuario.rol == 'responsable' %}<h2>Qué ha pasado</h2>
+<ol class="linea"><li><small>{{ i.creada|fecha }}</small>Incidencia abierta desde {{ i.origen }}</li>
+{% for r in linea %}<li><small>{{ r.momento|fecha }}, {{ r.actor }}</small>{{ r.accion }}: {{ r.decision }}{% if r.motivo %} ({{ r.motivo }}){% endif %}</li>{% endfor %}</ol>{% endif %}
+{% endblock %}

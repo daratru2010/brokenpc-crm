@@ -1,0 +1,6 @@
+{% extends 'base.html' %}{% block titulo %}Incidencias{% endblock %}
+{% block cuerpo %}<h1>Incidencias</h1>
+{% if filas %}<div class="tabla"><table>
+<tr><th>Caso</th><th>Cliente</th><th>Problema</th><th>Prioridad</th><th>Estado</th><th>Origen</th><th>Abierta</th></tr>
+{% for i in filas %}<tr><td><a class="mono" href="{{ url_for('clientes.incidencia', caso=i.caso) }}">{{ i.caso }}</a></td><td>{{ i.cliente }}</td><td>{{ i.titulo }}</td><td><span class="p-{{ i.prioridad }}">{{ i.prioridad }}</span></td><td>{{ i.estado }}</td><td>{{ i.origen }}</td><td class="num">{{ i.creada|fecha }}</td></tr>{% endfor %}
+</table></div>{% else %}<p class="vacio">No hay incidencias. Se abren desde la ficha del cliente.</p>{% endif %}{% endblock %}

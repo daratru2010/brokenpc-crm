@@ -1,0 +1,15 @@
+{% extends 'base.html' %}{% block titulo %}{{ 'Editar cliente' if c.id else 'Nuevo cliente' }}{% endblock %}
+{% macro campo(nombre, texto, tipo='text') %}
+<label>{{ texto }} <input name="{{ nombre }}" type="{{ tipo }}" value="{{ c[nombre] or '' }}" {% if errores[nombre] %}aria-invalid="true" aria-describedby="e-{{ nombre }}"{% endif %}>
+{% if errores[nombre] %}<small class="mal" id="e-{{ nombre }}">{{ errores[nombre] }}</small>{% endif %}</label>
+{% endmacro %}
+{% block cuerpo %}
+<h1>{{ 'Editar cliente' if c.id else 'Nuevo cliente' }}</h1>
+<form method="post" class="tarjeta" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {{ campo('nombre', 'Nombre') }}{{ campo('correo', 'Correo', 'email') }}{{ campo('telefono', 'Teléfono', 'tel') }}
+  <label>Estado <select name="estado">{% for e in estados %}<option {% if e == c.estado %}selected{% endif %}>{{ e }}</option>{% endfor %}</select>
+  {% if errores.estado %}<small class="mal">{{ errores.estado }}</small>{% endif %}</label>
+  <p class="acciones"><button>Guardar</button> <a href="{{ url_for('clientes.ficha', ident=c.id) if c.id else url_for('clientes.lista') }}">Cancelar</a></p>
+</form>
+{% endblock %}

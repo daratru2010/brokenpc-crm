@@ -1,0 +1,2 @@
+{% extends 'base.html' %}{% block titulo %}Servicios{% endblock %}
+{% block cuerpo %}<h1>Servicios de la PI-5</h1><div class="tabla"><table><tr><th>Servicio</th><th>Estado</th><th>Detalle</th></tr>{% for n, e, d in filas %}<tr><td>{{ n }}</td><td>{{ e }}</td><td>{{ d }}</td></tr>{% endfor %}</table></div>{% endblock %}

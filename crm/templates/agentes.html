@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% block titulo %}Agentes{% endblock %}
+{% block cuerpo %}<h1>Agentes</h1>
+<form method="post" action="{{ url_for('panel.parada') }}" class="emergencia {% if parada %}activa{% endif %}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="activar" value="{{ 0 if parada else 1 }}">
+<p>{% if parada %}<b>Todos los agentes están parados.</b> El CRM sigue funcionando para las personas.{% else %}<b>Parada de emergencia.</b> Bloquea al momento cualquier acción de todos los agentes.{% endif %}</p>
+<button class="{{ 'plano' if parada else 'rojo' }}">{{ 'Reanudar los agentes' if parada else 'Parar todos los agentes' }}</button></form>
+<div class="tabla"><table><tr><th>Agente</th><th>Puede</th><th>Responsable</th><th>Última actividad</th><th>Estado</th></tr>
+{% for a in filas %}<tr><td><b>{{ a.nombre }}</b><small>{{ a.descripcion }}</small></td>
+<td>{% for p in a.permisos %}<span class="permiso">{{ p|replace('_', ' ') }}{% if p in con_aprobacion %} <small>con aprobación</small>{% endif %}</span>{% endfor %}</td>
+<td>{{ a.responsable }}</td><td class="num">{{ a.ultima_actividad|fecha or 'Nunca' }}</td>
+<td><form method="post" action="{{ url_for('panel.cambiar_agente', ident=a.id) }}" class="en-linea"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="activo" value="{{ 0 if a.activo else 1 }}">{{ 'activo' if a.activo else 'revocado' }} <button class="plano">{{ 'Revocar' if a.activo else 'Reactivar' }}</button></form></td></tr>{% endfor %}
+</table></div>{% endblock %}

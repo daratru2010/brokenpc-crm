@@ -1,0 +1,30 @@
+{% extends 'base.html' %}{% block titulo %}{{ c.nombre }}{% endblock %}
+{% block cuerpo %}
+<div class="cabecera"><h1>{{ c.nombre }}</h1><a class="boton plano" href="{{ url_for('clientes.editar', ident=c.id) }}">Editar</a></div>
+<dl class="ficha">
+  <div><dt>Estado</dt><dd>{{ c.estado }}</dd></div><div><dt>Correo</dt><dd>{{ c.correo or 'Sin correo' }}</dd></div>
+  <div><dt>Teléfono</dt><dd>{{ c.telefono or 'Sin teléfono' }}</dd></div><div><dt>Lo lleva</dt><dd>{{ c.propietario }}</dd></div>
+</dl>
+<div class="columnas">
+<section><h2>Notas</h2>
+<form method="post" action="{{ url_for('clientes.anadir_nota', ident=c.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Nota nueva <textarea name="texto" rows="3" maxlength="2000" required></textarea></label><button>Añadir nota</button>
+</form>
+<ul class="notas">{% for n in notas %}<li><small>{{ n.creada|fecha }}, {{ n.autor }}</small>{{ n.texto }}</li>{% else %}<li class="vacio">Sin notas.</li>{% endfor %}</ul>
+</section>
+<section><h2>Incidencias</h2>
+<ul class="lista">{% for i in casos %}<li><a class="mono" href="{{ url_for('clientes.incidencia', caso=i.caso) }}">{{ i.caso }}</a> {{ i.titulo }} <small>{{ i.estado }}</small></li>{% else %}<li class="vacio">Sin incidencias.</li>{% endfor %}</ul>
+<details><summary>Abrir incidencia</summary><form method="post" action="{{ url_for('clientes.abrir_incidencia', ident=c.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Problema <input name="titulo" maxlength="160" required></label>
+  <label>Detalles <textarea name="descripcion" rows="3" maxlength="2000"></textarea></label>
+  <label>Prioridad <select name="prioridad"><option>baja</option><option selected>media</option><option>alta</option></select></label>
+  <button>Abrir</button></form></details>
+<h2>Citas</h2>
+<ul class="lista">{% for t in citas %}<li><span class="num">{{ t.inicio|fecha }}</span> {{ t.motivo }} <small>{{ t.estado }}</small></li>{% else %}<li class="vacio">Sin citas.</li>{% endfor %}</ul>
+<details class="peligro"><summary>Borrar cliente</summary><form method="post" action="{{ url_for('clientes.borrar', ident=c.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p>Se borran también sus notas, incidencias y citas. No se puede deshacer.</p><button class="rojo">Borrar a {{ c.nombre }}</button></form></details>
+</section></div>
+{% endblock %}

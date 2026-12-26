@@ -1,0 +1,5 @@
+{% extends 'base.html' %}{% block titulo %}Consumo de IA{% endblock %}
+{% block cuerpo %}<div class="cabecera"><h1>Consumo de IA</h1><a class="boton plano" href="?csv=1">Descargar CSV</a></div>
+{% if filas %}<div class="tabla"><table><tr><th>Agente</th><th>Modelo</th><th>Dato</th><th class="d">Llamadas</th><th class="d">Tokens de entrada</th><th class="d">Tokens de salida</th><th class="d">Latencia media</th></tr>
+{% for c in filas %}<tr><td>{{ c.agente }}</td><td>{{ c.modelo }}</td><td>{{ 'medido' if c.medido else 'estimado' }}</td><td class="num d">{{ c.llamadas }}</td><td class="num d">{{ c.entrada }}</td><td class="num d">{{ c.salida }}</td><td class="num d">{{ c.latencia }} ms</td></tr>{% endfor %}</table></div>
+{% else %}<p class="vacio">Ningún agente ha registrado consumo todavía.</p>{% endif %}{% endblock %}

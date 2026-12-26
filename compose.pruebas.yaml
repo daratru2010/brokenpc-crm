@@ -1,0 +1,26 @@
+# Base de datos desechable, en memoria. No comparte nada con compose.yaml.
+name: pi5-crm-pruebas
+
+services:
+  bd:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: crm_dueno
+      POSTGRES_DB: crm
+      POSTGRES_PASSWORD: solo-pruebas
+      CLAVE_BD_APP: solo-pruebas
+    tmpfs: [/var/lib/postgresql]
+    volumes:
+      - ./db/01-rol-app.sh:/docker-entrypoint-initdb.d/01-rol-app.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U crm_dueno -d crm"]
+      interval: 2s
+      retries: 30
+
+  pruebas:
+    build: {context: ., target: pruebas}
+    environment:
+      BD_DUENO: postgresql://crm_dueno:solo-pruebas@bd/crm
+      BD_APP: postgresql://crm_app:solo-pruebas@bd/crm
+    depends_on:
+      bd: {condition: service_healthy}

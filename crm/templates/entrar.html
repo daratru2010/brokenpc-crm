@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% block titulo %}Entrar{% endblock %}
+{% block cuerpo %}
+<form method="post" class="tarjeta entrar">
+  <p class="marca">BrokenPC <span>Solutions</span></p>
+  <h1>Entrar</h1>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Correo <input name="correo" type="email" autocomplete="username" required autofocus></label>
+  <label>Contraseña <input name="clave" type="password" autocomplete="current-password" required></label>
+  <button>Entrar</button>
+</form>
+{% endblock %}
