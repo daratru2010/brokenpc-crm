@@ -12,7 +12,7 @@ function EnWsl { & $wsl -d $distro -u root --cd $PSScriptRoot --exec @args }
 
 if ($Accion -eq 'arrancar') {
     # WSL se apaga si no queda ningún programa abierto, y con él los contenedores
-    EnWsl pgrep -f "sleep $pausa" | Out-Null
+    EnWsl pgrep -xf "sleep $pausa" | Out-Null
     if ($LASTEXITCODE -ne 0) {
         Start-Process $wsl -WindowStyle Hidden -ArgumentList '-d', $distro, '-u', 'root', '--exec', 'sleep', $pausa
         Start-Sleep -Seconds 3
@@ -24,7 +24,7 @@ if ($Accion -eq 'arrancar') {
 }
 if ($Accion -eq 'parar') {
     EnWsl docker compose stop
-    EnWsl pkill -f "sleep $pausa"
+    EnWsl pkill -xf "sleep $pausa"
     Write-Host 'CRM parado. Los datos se conservan.'
     exit 0
 }
