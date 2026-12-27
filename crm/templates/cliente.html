@@ -7,7 +7,7 @@
   <div><dt>Sector</dt><dd>{{ sector }}</dd></div><div><dt>Cliente desde</dt><dd>{{ c.cliente_desde.strftime('%d/%m/%Y') }}</dd></div>
 </dl>
 {% if riesgo %}<section class="riesgo {{ riesgo.nivel }}"><p><b>Riesgo de abandono: {{ riesgo.nivel }}, {{ riesgo.porcentaje }} %</b></p>
-<p>{{ riesgo.dias_sin_contacto }} días sin contacto, {{ riesgo.notas }} notas y {{ riesgo.antiguedad_meses }} meses como cliente.</p>
+<p>Días sin contacto: {{ riesgo.dias_sin_contacto }}. Notas: {{ riesgo.notas }}. Meses como cliente: {{ riesgo.antiguedad_meses }}.</p>
 <p><small>Estimación de un modelo entrenado con datos inventados (versión {{ riesgo.version }}). Sirve para saber a quién llamar antes: no decide nada.</small></p></section>{% endif %}
 <div class="columnas">
 <section><h2>Notas</h2>
