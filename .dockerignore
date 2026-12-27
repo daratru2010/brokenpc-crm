@@ -8,5 +8,5 @@ __pycache__
 *.md
 .claude
 .github
-ci
+ci/*.sh
 despliegue

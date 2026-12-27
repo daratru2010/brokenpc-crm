@@ -1,0 +1,39 @@
+name: Dependencias
+# Cada noche busca fallos de seguridad conocidos. Si hay arreglo, abre una PR; integrarla lo decide una persona.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: dependencias-${{ github.ref }}
+jobs:
+  revisar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Buscar avisos y subir versiones
+        run: |
+          python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" install -q pip-audit==2.10.1
+          "$RUNNER_TEMP/v/bin/pip-audit" --progress-spinner off -f json -o "$RUNNER_TEMP/informe.json" -r requirements.txt || true
+          test -s "$RUNNER_TEMP/informe.json"
+          python3 ci/dependencias.py "$RUNNER_TEMP/informe.json" requirements.txt > "$RUNNER_TEMP/pr.md"
+          git diff --quiet && echo "Sin nada que subir" >> "$GITHUB_STEP_SUMMARY" || cat "$RUNNER_TEMP/pr.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Probar y abrir la PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.ref_name }}
+        run: |
+          git diff --quiet && exit 0
+          bash ci/validar.sh pruebas
+          rama="deps/seguridad-$(git diff requirements.txt | sha256sum | cut -c1-8)"
+          if git ls-remote --exit-code origin "refs/heads/$rama" >/dev/null; then echo "La PR ya existe"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$rama"
+          git commit -qam "fix(deps): versiones con fallos de seguridad conocidos"
+          git push -q origin "$rama"
+          gh pr create --base "$BASE" --head "$rama" --title "fix(deps): actualizaciones de seguridad" --body-file "$RUNNER_TEMP/pr.md"
