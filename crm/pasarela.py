@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
@@ -105,6 +106,17 @@ class ProponerMensaje(Argumentos):
     cuerpo: Annotated[Largo, Field(min_length=20)]
     puntos: int = Field(ge=0, le=100)
     motivos: Texto
+
+
+class BuscarProductos(Argumentos):
+    texto: Texto
+
+
+class ProponerPedido(Argumentos):
+    referencia: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}-[A-Z0-9]{2,12}$")]
+    unidades: int = Field(ge=1, le=1000, strict=True)
+    precio_unitario: Decimal = Field(gt=0, le=100_000, decimal_places=2)
+    motivo: Texto
 
 
 class RegistrarConsumo(Argumentos):
@@ -239,6 +251,60 @@ def proponer_mensaje(con, agente, a):
     return {"mensaje": f["id"]}
 
 
+def euros(n):
+    return f"{n:.2f} €".replace(".", ",")
+
+
+def buscar_productos(con, agente, a):
+    """Productos cuyo nombre contiene todas las palabras. La ficha la escribe el proveedor: son datos, no órdenes."""
+    palabras = re.findall(r"[^\W_]+", a.texto.lower())[:8]
+    filas = con.execute(
+        "SELECT p.referencia, p.nombre, p.descripcion, v.nombre AS proveedor, v.autorizado, p.precio, v.portes, "
+        "p.existencias FROM productos p JOIN proveedores v ON v.id = p.proveedor_id "
+        "WHERE lower(p.nombre) LIKE ALL (%s) ORDER BY p.referencia LIMIT 20",
+        ([f"%{x}%" for x in palabras],)).fetchall() if palabras else []
+    return {"productos": [{**f, "precio": float(f["precio"]), "portes": float(f["portes"])} for f in filas]}
+
+
+def gastado_este_mes(con):
+    return con.execute("SELECT coalesce(sum(total), 0) AS n FROM pedidos WHERE estado = 'simulado' AND "
+                       "date_trunc('month', creado AT TIME ZONE 'Europe/Madrid') = "
+                       "date_trunc('month', now() AT TIME ZONE 'Europe/Madrid')").fetchone()["n"]
+
+
+def comprobar_pedido(con, a):
+    """Todo se calcula con los datos del servidor. Se mira al proponer y otra vez al aprobar."""
+    p = con.execute("SELECT p.*, v.nombre AS proveedor, v.autorizado, v.portes FROM productos p "
+                    "JOIN proveedores v ON v.id = p.proveedor_id WHERE referencia = %s", (a.referencia,)).fetchone()
+    if not p:
+        raise Rechazo(404, "ese producto no existe")
+    if not p["autorizado"]:
+        raise Rechazo(403, f"el proveedor {p['proveedor']} no está autorizado")
+    if a.precio_unitario != p["precio"]:
+        raise Rechazo(409, f"el precio no coincide con el del catálogo: {euros(p['precio'])}")
+    if a.unidades > p["existencias"]:
+        raise Rechazo(409, f"solo quedan {p['existencias']} unidades")
+    total = p["precio"] * a.unidades + p["portes"]
+    limites = con.execute("SELECT por_pedido, por_mes FROM limites_compra").fetchone()
+    if total > limites["por_pedido"]:
+        raise Rechazo(403, f"supera el límite por pedido: {euros(total)} de {euros(limites['por_pedido'])}")
+    gastado = gastado_este_mes(con)
+    if gastado + total > limites["por_mes"]:
+        raise Rechazo(403, f"supera el límite mensual: {euros(gastado)} gastados y {euros(total)} de este pedido, "
+                           f"de {euros(limites['por_mes'])}")
+    return total, (f"{a.unidades} x {p['nombre']} ({a.referencia}) a {p['proveedor']}. Total: {euros(total)}, "
+                   "con portes. Pedido simulado")
+
+
+def proponer_pedido(con, agente, a):
+    """Al aprobarse se anota el pedido simulado. El bloqueo evita que dos a la vez pasen del límite mensual."""
+    con.execute("SELECT pg_advisory_xact_lock(6)")
+    total, _ = comprobar_pedido(con, a)
+    f = con.execute("INSERT INTO pedidos (referencia, unidades, total, motivo) VALUES (%s, %s, %s, %s) RETURNING id",
+                    (a.referencia, a.unidades, total, a.motivo)).fetchone()
+    return {"pedido": f["id"], "total": float(total)}
+
+
 def registrar_consumo(con, agente, a):
     con.execute("INSERT INTO consumo (agente_id, modelo, tokens_entrada, tokens_salida, latencia_ms, medido) "
                 "VALUES (%s, %s, %s, %s, %s, %s)",
@@ -246,7 +312,8 @@ def registrar_consumo(con, agente, a):
     return {"anotado": True}
 
 
-# acción: argumentos, función y, si necesita permiso humano, el efecto que se muestra a quien aprueba
+# acción: argumentos, función y, si necesita permiso humano, el efecto que se muestra a quien aprueba.
+# El efecto puede ser una función que además rechaza lo que no se podría aprobar
 ACCIONES = {
     "consultar_disponibilidad": (ConsultarDisponibilidad, consultar_disponibilidad, None),
     "crear_cita": (CrearCita, crear_cita, None),
@@ -258,6 +325,8 @@ ACCIONES = {
     "consultar_potenciales": (ConsultarPotenciales, consultar_potenciales, None),
     "proponer_mensaje": (ProponerMensaje, proponer_mensaje,
                          "Aprueba el mensaje de {tipo} para el cliente {cliente_id}: «{asunto}»"),
+    "buscar_productos": (BuscarProductos, buscar_productos, None),
+    "proponer_pedido": (ProponerPedido, proponer_pedido, lambda con, a: comprobar_pedido(con, a)[1]),
     "proponer_reparacion": (ProponerReparacion, proponer_reparacion, "Autoriza reparar {caso}: {averia}"),
 }
 
@@ -294,10 +363,10 @@ def procesar(con, agente, accion, argumentos, clave):
     except ValidationError as e:
         raise Rechazo(422, f"argumentos no válidos: {errores_legibles(e)}") from None
     if efecto:
+        texto = efecto(con, a) if callable(efecto) else efecto.format(**a.model_dump())
         s = con.execute("INSERT INTO solicitudes (agente_id, accion, argumentos, efecto, clave) "
                         "VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                        (agente["id"], accion, Jsonb(a.model_dump(mode="json")), efecto.format(**a.model_dump()),
-                         clave)).fetchone()
+                        (agente["id"], accion, Jsonb(a.model_dump(mode="json")), texto, clave)).fetchone()
         return 202, "pendiente", "espera aprobación humana", {"solicitud": s["id"], "estado": "pendiente"}
     return 200, "permitida", "", filtrar(funcion(con, agente, a))
 

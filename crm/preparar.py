@@ -35,6 +35,7 @@ AGENTES = [
      ["consultar_potenciales", "proponer_mensaje", "registrar_consumo"]),
     ("ensayador", "Ensaya reparaciones en un clon", 
      ["consultar_incidencia", "proponer_reparacion", "registrar_consumo"]),
+    ("compras", "Compara precios y propone pedidos", ["buscar_productos", "proponer_pedido", "registrar_consumo"]),
     ("logs", "Resume registros de los servicios", ["crear_incidencia", "registrar_consumo"]),
 ]
 

@@ -6,7 +6,7 @@ import time
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 
 from .bd import anotar, transaccion
-from .pasarela import ACCIONES, decidir
+from .pasarela import ACCIONES, decidir, gastado_este_mes
 from .sesion import con_sesion, solo_responsable
 
 bp = Blueprint("panel", __name__)
@@ -107,6 +107,31 @@ def revision():
                             "JOIN agentes a ON a.id = e.agente_id LEFT JOIN usuarios u ON u.id = e.atendida_por "
                             "ORDER BY e.atendida IS NOT NULL, e.id DESC LIMIT 100").fetchall()
     return render_template("revision.html", filas=filas)
+
+
+@bp.get("/compras")
+@solo_responsable
+def compras():
+    with transaccion(g.usuario["id"]) as con:
+        pedidos = con.execute("SELECT d.*, p.nombre, v.nombre AS proveedor FROM pedidos d "
+                              "JOIN productos p USING (referencia) JOIN proveedores v ON v.id = p.proveedor_id "
+                              "ORDER BY d.id DESC LIMIT 100").fetchall()
+        catalogo = con.execute("SELECT p.*, v.nombre AS proveedor, v.autorizado, v.portes FROM productos p "
+                               "JOIN proveedores v ON v.id = p.proveedor_id ORDER BY p.nombre, p.precio").fetchall()
+        limites = con.execute("SELECT por_pedido, por_mes FROM limites_compra").fetchone()
+        gastado = gastado_este_mes(con)
+    return render_template("compras.html", pedidos=pedidos, catalogo=catalogo, limites=limites, gastado=gastado)
+
+
+@bp.post("/compras/<int:ident>/anular")
+@solo_responsable
+def anular_pedido(ident):
+    with transaccion(g.usuario["id"]) as con:
+        if not con.execute("UPDATE pedidos SET estado = 'anulado' WHERE id = %s AND estado = 'simulado' RETURNING id",
+                           (ident,)).fetchone():
+            abort(404)
+        anotar(con, f"usuario:{g.usuario['nombre']}", "anular pedido", "permitida", datos={"pedido": ident})
+    return redirect(url_for("panel.compras"))
 
 
 @bp.post("/revision/<int:ident>")
