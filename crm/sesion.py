@@ -17,8 +17,8 @@ def cargar_usuario():
     ident = session.get("usuario")
     if ident:
         with transaccion(ident) as con:
-            g.usuario = con.execute("SELECT id, nombre, rol FROM usuarios WHERE id = %s AND activo",
-                                    (ident,)).fetchone()
+            g.usuario = con.execute("SELECT id, nombre, rol FROM usuarios WHERE id = %s AND activo AND sesion = %s",
+                                    (ident, session.get("version"))).fetchone()
 
 
 def con_sesion(vista):
@@ -54,7 +54,9 @@ def entrar():
             anotar(con, f"acceso:{correo}", "entrar", "permitida" if cuenta and valida else "denegada")
         if cuenta and valida:
             session.clear()
-            session["usuario"] = cuenta["id"]
+            with transaccion(cuenta["id"]) as con:
+                version = con.execute("SELECT sesion FROM usuarios WHERE id = %s", (cuenta["id"],)).fetchone()["sesion"]
+            session.update(usuario=cuenta["id"], version=version)
             session.permanent = True
             return redirect(url_for("panel.resumen"))
         flash("Correo o contraseña incorrectos.", "error")
@@ -64,5 +66,9 @@ def entrar():
 
 @bp.post("/salir")
 def salir():
+    """La cookie la guarda el navegador: subir la versión deja sin valor cualquier copia."""
+    if g.usuario:
+        with transaccion(g.usuario["id"]) as con:
+            con.execute("SELECT cerrar_sesiones()")
     session.clear()
     return redirect(url_for("sesion.entrar"))

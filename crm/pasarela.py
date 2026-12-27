@@ -22,6 +22,7 @@ bp = Blueprint("pasarela", __name__)
 MADRID = ZoneInfo("Europe/Madrid")
 APERTURA, CIERRE, DURACION = time(9), time(18), timedelta(minutes=30)
 MAX_POR_MINUTO = 30
+MAX_DESCONOCIDOS = 20              # accesos con credencial falsa que se anotan por minuto
 Texto = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=160,
                                          pattern=r"^[^\x00-\x1f]+$")]
 Largo = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000, pattern=r"^[^\x00]*$")]
@@ -33,7 +34,10 @@ Caso = Annotated[str, StringConstraints(pattern=r"^INC-[0-9]{4,8}$")]
 SENSIBLE = [
     (re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), "[correo]"),
     (re.compile(r"\b[A-Z]{2}\d{2}(?: ?\d{4}){5}\b"), "[cuenta]"),
-    (re.compile(r"(?<![\d-])(?:\+34 ?)?[6789]\d{2}[ -]?\d{3}[ -]?\d{3}(?!\d)"), "[teléfono]"),
+    (re.compile(r"(?<!\d)\d{4}(?:[ -]?\d{4}){3}(?!\d)"), "[tarjeta]"),
+    (re.compile(r"(?<![\d-])(?:\(?(?:\+|00)34\)?[ .-]?)?[6789]\d{2}(?:(?:[ .-]?\d{3}){2}|(?:[ .-]?\d{2}){3})(?!\d)"),
+     "[teléfono]"),
+    (re.compile(r"\b(?:\d{8}|[XYZ]\d{7})[ -]?[A-Z]\b"), "[documento]"),
     (re.compile(r"\b(?:sk|ghp|pi5)[-_][\w-]{12,}"), "[credencial]"),
 ]
 
@@ -254,6 +258,8 @@ def ejecutar_accion():
     with transaccion() as con:
         agente = con.execute("SELECT * FROM buscar_agente(%s)", (huella_token(token),)).fetchone() if token else None
         if not agente:
+            if con.execute("SELECT accesos_desconocidos() AS n").fetchone()["n"] >= MAX_DESCONOCIDOS:
+                return {"error": "demasiados intentos"}, 429
             anotar(con, "desconocido", "acceso de agente", "denegada", "credencial no válida")
             con.commit()
             return {"error": "credencial no válida"}, 401
