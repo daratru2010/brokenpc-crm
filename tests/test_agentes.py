@@ -2,7 +2,7 @@ import secrets
 
 import pytest
 
-from crm.agentes import emitir
+from crm.agentes import emitir, revocar
 
 
 def llamar(app, token, accion, **argumentos):
@@ -26,3 +26,21 @@ def test_alta_y_renovacion_de_la_credencial(app, dueno):
 def test_alta_no_valida(dueno, nombre, permisos):
     with pytest.raises(ValueError):
         emitir(dueno, nombre, permisos)
+
+
+def test_revocar_desde_la_consola(agente, dueno):
+    llamar = agente("ensayador")
+    assert llamar("consultar_incidencia", caso="INC-0001").status_code == 200
+    assert revocar(dueno, "ensayador") == "ensayador: revocado"
+    r = llamar("consultar_incidencia", caso="INC-0001")
+    assert (r.status_code, r.json["error"]) == (403, "agente revocado")
+    with pytest.raises(ValueError):
+        revocar(dueno, "nadie")
+
+
+def test_quien_ha_entrado(app, entrar):
+    assert app.test_client().get("/api/sesion").status_code == 401
+    n = entrar("marcos")
+    assert n.get("/api/sesion").json == {"nombre": "Marcos Vidal", "rol": "tecnico"}
+    n.enviar("/salir")
+    assert n.get("/api/sesion").status_code == 401

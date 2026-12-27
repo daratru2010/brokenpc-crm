@@ -1,7 +1,9 @@
 """Alta de agentes y emisión de credenciales. Se ejecuta con el rol propietario.
 
 Uso: python -m crm.agentes <nombre> <acción,acción> [descripción]
+     python -m crm.agentes --revocar <nombre>
 Crea el agente o actualiza sus permisos, y emite un token nuevo que invalida el anterior.
+Un agente revocado sigue revocado aunque se le emita otro token: se reactiva en el panel.
 El token solo se muestra aquí: la base de datos guarda su huella.
 """
 import os
@@ -11,6 +13,7 @@ import sys
 
 import psycopg
 
+from .bd import anotar
 from .pasarela import ACCIONES, huella_token
 
 
@@ -29,12 +32,22 @@ def emitir(con, nombre, permisos, descripcion=""):
     return token
 
 
+def revocar(con, nombre):
+    if not con.execute("UPDATE agentes SET activo = false WHERE nombre = %s", (nombre,)).rowcount:
+        raise ValueError("ese agente no existe")
+    anotar(con, "consola", "revocar agente", "permitida", nombre)
+    return f"{nombre}: revocado"
+
+
 def main():
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
     try:
         with psycopg.connect(os.environ["BD_DUENO"], connect_timeout=10) as con:
-            print(emitir(con, sys.argv[1], sys.argv[2].split(","), " ".join(sys.argv[3:])))
+            if sys.argv[1] == "--revocar":
+                print(revocar(con, sys.argv[2]))
+            else:
+                print(emitir(con, sys.argv[1], sys.argv[2].split(","), " ".join(sys.argv[3:])))
     except ValueError as e:
         raise SystemExit(str(e)) from None
 

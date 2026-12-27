@@ -72,3 +72,11 @@ def salir():
             con.execute("SELECT cerrar_sesiones()")
     session.clear()
     return redirect(url_for("sesion.entrar"))
+
+
+@bp.get("/api/sesion")
+def quien():
+    """Otros servicios del equipo, como el chatbot, preguntan aquí quién ha entrado y con qué rol."""
+    if not g.usuario:
+        return {"error": "sin sesión"}, 401
+    return {"nombre": g.usuario["nombre"], "rol": g.usuario["rol"]}
