@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 GITLEAKS=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f   # 8.30.1
 TRIVY=ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36      # 0.77.0
 PIP_AUDIT=2.10.1
+COBERTURA=70
 export VERSION_CRM=validacion
 IMAGEN=pi5-crm:$VERSION_CRM
 
@@ -17,7 +18,10 @@ en_pruebas() {
     return $codigo
 }
 lint() { en_pruebas python -m ruff check --no-cache .; }
-pruebas() { en_pruebas python -m pytest -q -p no:cacheprovider; }
+# Falla también si las pruebas dejan de recorrer al menos el 70 % del código
+pruebas() {
+    en_pruebas sh -c "COVERAGE_FILE=/tmp/cobertura python -m pytest -q -p no:cacheprovider --cov=crm --cov-report=term --cov-fail-under=$COBERTURA"
+}
 dependencias() {
     docker run --rm -v "$PWD/requirements.txt:/r.txt:ro" python:3.13-slim \
         sh -c "pip install -q --root-user-action=ignore --disable-pip-version-check pip-audit==$PIP_AUDIT && pip-audit --progress-spinner off -r /r.txt"
