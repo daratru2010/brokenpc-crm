@@ -12,9 +12,12 @@ def test_encuentra_sin_mirar_tildes_ni_mayusculas(agente, texto):
 
 
 def test_devuelve_incidencias_cita_y_notas(agente):
-    c = agente("mi-crm")("buscar_cliente", nombre="espiga").json["clientes"][0]
+    buscar = agente("mi-crm")
+    c = buscar("buscar_cliente", nombre="espiga").json["clientes"][0]
     assert c["incidencias"][0]["caso"] == "INC-0001"
-    assert c["proxima_cita"] and c["ultimas_notas"] == ["Un servidor con la web de pedidos."]
+    assert c["proxima_cita"] is None and c["ultimas_notas"] == ["Un servidor con la web de pedidos."]
+    clinica = buscar("buscar_cliente", nombre="clinica").json["clientes"][0]
+    assert clinica["proxima_cita"] and clinica["incidencias"] == []
 
 
 def test_no_salen_datos_de_contacto(agente, dueno):

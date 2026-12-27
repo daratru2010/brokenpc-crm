@@ -75,6 +75,10 @@ class ConsultarIncidencia(Argumentos):
     caso: Caso
 
 
+class BuscarCliente(Argumentos):
+    nombre: Texto
+
+
 class CrearLead(Argumentos):
     nombre: Texto
     correo: Correo
@@ -206,6 +210,23 @@ def consultar_incidencia(con, agente, a):
     return f
 
 
+def buscar_cliente(con, agente, a):
+    """Hasta cinco clientes por parte del nombre, sin tildes ni mayúsculas. No devuelve correo ni teléfono."""
+    sin_tildes = "translate(lower({}), 'áéíóúàèìòùäëïöüç', 'aeiouaeiouaeiouc')"
+    filas = con.execute(
+        "SELECT c.id, c.nombre, c.estado, c.creado::date::text AS desde, "
+        "coalesce((SELECT json_agg(json_build_object('caso', i.caso, 'titulo', i.titulo, 'estado', i.estado, "
+        "'prioridad', i.prioridad) ORDER BY i.id DESC) FROM incidencias i WHERE i.cliente_id = c.id "
+        "AND i.estado IN ('abierta', 'en curso')), '[]') AS incidencias, "
+        "(SELECT to_char(min(t.inicio) AT TIME ZONE 'Europe/Madrid', 'DD/MM/YYYY HH24:MI') FROM citas t "
+        "WHERE t.cliente_id = c.id AND t.estado = 'confirmada' AND t.inicio > now()) AS proxima_cita, "
+        "coalesce((SELECT json_agg(x.texto) FROM (SELECT left(n.texto, 400) AS texto FROM notas n "
+        "WHERE n.cliente_id = c.id ORDER BY n.id DESC LIMIT 3) x), '[]') AS ultimas_notas FROM clientes c "
+        f"WHERE strpos({sin_tildes.format('c.nombre')}, {sin_tildes.format('%s::text')}) > 0 "
+        "ORDER BY c.nombre LIMIT 5", (a.nombre,)).fetchall()
+    return {"clientes": filas}
+
+
 def crear_lead(con, agente, a):
     f = con.execute("INSERT INTO clientes (nombre, correo, telefono, estado, propietario_id) "
                     "VALUES (%s, %s, %s, 'potencial', usuario_actual()) RETURNING id",
@@ -320,6 +341,7 @@ ACCIONES = {
     "crear_incidencia": (CrearIncidencia, crear_incidencia, None),
     "consultar_incidencia": (ConsultarIncidencia, consultar_incidencia, None),
     "registrar_consumo": (RegistrarConsumo, registrar_consumo, None),
+    "buscar_cliente": (BuscarCliente, buscar_cliente, None),
     "crear_lead": (CrearLead, crear_lead, "Da de alta a «{nombre}» como cliente potencial"),
     "dejar_en_revision": (DejarEnRevision, dejar_en_revision, None),
     "consultar_potenciales": (ConsultarPotenciales, consultar_potenciales, None),
