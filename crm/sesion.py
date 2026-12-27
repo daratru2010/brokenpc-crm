@@ -4,6 +4,7 @@ from functools import wraps
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from . import factor
 from .bd import anotar, transaccion
 
 bp = Blueprint("sesion", __name__)
@@ -19,6 +20,15 @@ def cargar_usuario():
         with transaccion(ident) as con:
             g.usuario = con.execute("SELECT id, nombre, rol FROM usuarios WHERE id = %s AND activo AND sesion = %s",
                                     (ident, session.get("version"))).fetchone()
+
+
+def abrir(ident):
+    """Sesión completa: ya se ha comprobado todo lo que hacía falta."""
+    session.clear()
+    with transaccion(ident) as con:
+        version = con.execute("SELECT sesion FROM usuarios WHERE id = %s", (ident,)).fetchone()["sesion"]
+    session.update(usuario=ident, version=version)
+    session.permanent = True
 
 
 def con_sesion(vista):
@@ -53,12 +63,7 @@ def entrar():
             valida = check_password_hash(cuenta["clave_hash"] if cuenta else SENUELO, request.form.get("clave", ""))
             anotar(con, f"acceso:{correo}", "entrar", "permitida" if cuenta and valida else "denegada")
         if cuenta and valida:
-            session.clear()
-            with transaccion(cuenta["id"]) as con:
-                version = con.execute("SELECT sesion FROM usuarios WHERE id = %s", (cuenta["id"],)).fetchone()["sesion"]
-            session.update(usuario=cuenta["id"], version=version)
-            session.permanent = True
-            return redirect(url_for("panel.resumen"))
+            return factor.despues_de_la_clave(cuenta["id"])
         flash("Correo o contraseña incorrectos.", "error")
         return render_template("entrar.html"), 401
     return redirect(url_for("panel.resumen")) if g.usuario else render_template("entrar.html")
