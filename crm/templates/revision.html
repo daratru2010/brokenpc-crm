@@ -1,0 +1,9 @@
+{% extends 'base.html' %}{% block titulo %}Revisión{% endblock %}
+{% block cuerpo %}<h1>Solicitudes por revisar</h1>
+<p>Aquí llega lo que la automatización no puede dar por bueno. No se ha creado ningún cliente con ello.</p>
+{% for e in filas if not e.atendida %}<article class="tarjeta solicitud"><p><small>{{ e.creada|fecha }}, la deja el agente <b>{{ e.agente }}</b></small></p><h2>{{ e.resultado|capitalize }}: {{ e.motivo }}</h2>
+<p class="texto">{{ e.texto }}</p>
+<form method="post" action="{{ url_for('panel.atender', ident=e.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Marcar como atendida</button></form></article>
+{% else %}<p class="vacio">No hay nada por revisar.</p>{% endfor %}
+{% set hechas = filas|selectattr('atendida')|list %}{% if hechas %}<h2>Atendidas</h2><div class="tabla"><table><tr><th>Cuándo</th><th>Resultado</th><th>Motivo</th><th>Quién</th></tr>
+{% for e in hechas %}<tr><td class="num">{{ e.atendida|fecha }}</td><td>{{ e.resultado }}</td><td>{{ e.motivo }}</td><td>{{ e.quien }}</td></tr>{% endfor %}</table></div>{% endif %}{% endblock %}

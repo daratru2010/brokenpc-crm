@@ -30,7 +30,9 @@ CLIENTES = [
 AGENTES = [
     ("voz", "Atiende llamadas y propone citas", ["consultar_disponibilidad", "crear_cita", "crear_incidencia"]),
     ("chatbot", "Responde dudas con la documentación", ["crear_lead", "registrar_consumo"]),
-    ("n8n", "Convierte formularios en solicitudes de alta", ["crear_lead"]),
+    ("n8n", "Convierte formularios en solicitudes de alta", ["crear_lead", "dejar_en_revision"]),
+    ("ventas", "Ordena clientes potenciales y propone mensajes",
+     ["consultar_potenciales", "proponer_mensaje", "registrar_consumo"]),
     ("ensayador", "Ensaya reparaciones en un clon", 
      ["consultar_incidencia", "proponer_reparacion", "registrar_consumo"]),
     ("logs", "Resume registros de los servicios", ["crear_incidencia", "registrar_consumo"]),

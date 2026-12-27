@@ -56,7 +56,7 @@ button:hover, .boton:hover { filter: brightness(1.1); }
 .filtros { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-bottom: 1rem; }
 .filtros label { margin: 0; flex: 0 1 280px; }
 .ficha { display: flex; flex-wrap: wrap; gap: .75rem 2.5rem; margin: 0 0 1.25rem; }
-.ficha dt { font-size: .85rem; color: var(--suave); } .ficha dd { margin: 0; overflow-wrap: anywhere; }
+.ficha dt { font-size: .85rem; color: var(--suave); } .ficha dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .columnas { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 2.5rem; }
 .notas, .lista, .linea { list-style: none; padding: 0; }
 .notas li, .linea li { padding: .7rem 0; border-top: 1px solid var(--linea); white-space: pre-line; overflow-wrap: anywhere; }

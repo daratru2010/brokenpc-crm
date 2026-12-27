@@ -120,7 +120,9 @@ def ficha(ident):
                             "ORDER BY id DESC", (ident,)).fetchall()
         citas = con.execute("SELECT inicio, motivo, estado FROM citas WHERE cliente_id = %s ORDER BY inicio DESC",
                             (ident,)).fetchall()
-    return render_template("cliente.html", c=c, notas=notas, casos=casos, citas=citas)
+        mensajes = con.execute("SELECT tipo, asunto, cuerpo, aprobado FROM mensajes WHERE cliente_id = %s "
+                               "ORDER BY id DESC", (ident,)).fetchall()
+    return render_template("cliente.html", c=c, notas=notas, casos=casos, citas=citas, mensajes=mensajes)
 
 
 @bp.post("/clientes/<int:ident>/notas")

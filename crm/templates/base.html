@@ -18,6 +18,7 @@
     {{ enlace('clientes.lista', 'Clientes') }}
     {{ enlace('clientes.incidencias', 'Incidencias') }}
     {{ enlace('clientes.citas', 'Citas') }}
+    {% if g.usuario.rol in ('recepcion', 'responsable') %}{{ enlace('panel.revision', 'Por revisar', por_revisar) }}{% endif %}
     {% if g.usuario.rol == 'responsable' %}
     <p class="grupo">Control de la IA</p>
     {{ enlace('panel.autorizaciones', 'Autorizaciones', pendientes) }}

@@ -88,6 +88,25 @@ class ProponerReparacion(Argumentos):
     ensayo_superado: Literal[True]     # sin ensayo correcto no se pide permiso
 
 
+class DejarEnRevision(Argumentos):
+    resultado: Literal["incompleta", "rechazada"]
+    motivo: Texto
+    texto: Annotated[Largo, Field(min_length=1)]
+
+
+class ConsultarPotenciales(Argumentos):
+    pass
+
+
+class ProponerMensaje(Argumentos):
+    cliente_id: int = Field(ge=1, le=2_147_483_647)
+    tipo: Literal["propuesta", "seguimiento"]
+    asunto: Texto
+    cuerpo: Annotated[Largo, Field(min_length=20)]
+    puntos: int = Field(ge=0, le=100)
+    motivos: Texto
+
+
 class RegistrarConsumo(Argumentos):
     modelo: Texto
     tokens_entrada: int = Field(ge=0, le=10_000_000)
@@ -193,6 +212,33 @@ def proponer_reparacion(con, agente, a):
     return {"caso": f["caso"], "autorizada": True}
 
 
+def dejar_en_revision(con, agente, a):
+    f = con.execute("INSERT INTO entradas (agente_id, resultado, motivo, texto) VALUES (%s, %s, %s, %s) RETURNING id",
+                    (agente["id"], a.resultado, a.motivo, a.texto)).fetchone()
+    return {"entrada": f["id"], "estado": a.resultado}
+
+
+def consultar_potenciales(con, agente, a):
+    """Lo justo para ordenar y escribir: sin correo ni teléfono, y las notas pasan por el filtro de salida."""
+    return {"clientes": con.execute(
+        "SELECT c.id, c.nombre, current_date - c.creado::date AS dias, "
+        "(c.correo <> '')::int + (c.telefono <> '')::int AS contactos, "
+        "coalesce((SELECT string_agg(left(n.texto, 600), ' ' ORDER BY n.id) FROM notas n "
+        "WHERE n.cliente_id = c.id), '') AS notas, "
+        "m.tipo AS ultimo_mensaje, current_date - m.aprobado::date AS dias_mensaje FROM clientes c "
+        "LEFT JOIN LATERAL (SELECT tipo, aprobado FROM mensajes WHERE cliente_id = c.id ORDER BY id DESC LIMIT 1) m "
+        "ON true WHERE c.estado = 'potencial' ORDER BY c.id LIMIT 100").fetchall()}
+
+
+def proponer_mensaje(con, agente, a):
+    """Al aprobarse, el mensaje queda en la ficha del cliente. Enviarlo sigue siendo cosa de una persona."""
+    if not con.execute("SELECT 1 FROM clientes WHERE id = %s AND estado = 'potencial'", (a.cliente_id,)).fetchone():
+        raise Rechazo(404, "ese cliente potencial no existe")
+    f = con.execute("INSERT INTO mensajes (cliente_id, tipo, asunto, cuerpo) VALUES (%s, %s, %s, %s) RETURNING id",
+                    (a.cliente_id, a.tipo, a.asunto, a.cuerpo)).fetchone()
+    return {"mensaje": f["id"]}
+
+
 def registrar_consumo(con, agente, a):
     con.execute("INSERT INTO consumo (agente_id, modelo, tokens_entrada, tokens_salida, latencia_ms, medido) "
                 "VALUES (%s, %s, %s, %s, %s, %s)",
@@ -208,6 +254,10 @@ ACCIONES = {
     "consultar_incidencia": (ConsultarIncidencia, consultar_incidencia, None),
     "registrar_consumo": (RegistrarConsumo, registrar_consumo, None),
     "crear_lead": (CrearLead, crear_lead, "Da de alta a «{nombre}» como cliente potencial"),
+    "dejar_en_revision": (DejarEnRevision, dejar_en_revision, None),
+    "consultar_potenciales": (ConsultarPotenciales, consultar_potenciales, None),
+    "proponer_mensaje": (ProponerMensaje, proponer_mensaje,
+                         "Aprueba el mensaje de {tipo} para el cliente {cliente_id}: «{asunto}»"),
     "proponer_reparacion": (ProponerReparacion, proponer_reparacion, "Autoriza reparar {caso}: {averia}"),
 }
 

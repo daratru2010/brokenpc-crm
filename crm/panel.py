@@ -3,23 +3,25 @@ import csv
 import io
 import time
 
-from flask import Blueprint, Response, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 
 from .bd import anotar, transaccion
 from .pasarela import ACCIONES, decidir
 from .sesion import con_sesion, solo_responsable
 
 bp = Blueprint("panel", __name__)
+ATIENDEN = ("recepcion", "responsable")
 
 
 @bp.app_context_processor
 def comunes():
     """Avisos que se ven en todas las páginas."""
     if not g.get("usuario"):
-        return {"parada": False, "pendientes": 0}
+        return {"parada": False, "pendientes": 0, "por_revisar": 0}
     with transaccion(g.usuario["id"]) as con:
         return con.execute("SELECT (SELECT parada_emergencia FROM ajustes) AS parada, "
-                           "(SELECT count(*) FROM solicitudes WHERE estado = 'pendiente') AS pendientes").fetchone()
+                           "(SELECT count(*) FROM solicitudes WHERE estado = 'pendiente') AS pendientes, "
+                           "(SELECT count(*) FROM entradas WHERE atendida IS NULL) AS por_revisar").fetchone()
 
 
 @bp.get("/")
@@ -93,6 +95,29 @@ def resolver(ident):
         decidir(con, g.usuario, ident, aprobar, request.form.get("motivo", "").strip()[:300])
     flash("Solicitud aprobada y ejecutada." if aprobar else "Solicitud rechazada.", "bien")
     return redirect(url_for("panel.autorizaciones"))
+
+
+@bp.get("/revision")
+@con_sesion
+def revision():
+    if g.usuario["rol"] not in ATIENDEN:
+        abort(403)
+    with transaccion(g.usuario["id"]) as con:
+        filas = con.execute("SELECT e.*, a.nombre AS agente, u.nombre AS quien FROM entradas e "
+                            "JOIN agentes a ON a.id = e.agente_id LEFT JOIN usuarios u ON u.id = e.atendida_por "
+                            "ORDER BY e.atendida IS NOT NULL, e.id DESC LIMIT 100").fetchall()
+    return render_template("revision.html", filas=filas)
+
+
+@bp.post("/revision/<int:ident>")
+@con_sesion
+def atender(ident):
+    with transaccion(g.usuario["id"]) as con:
+        if not con.execute("UPDATE entradas SET atendida_por = %s, atendida = now() WHERE id = %s "
+                           "AND atendida IS NULL RETURNING id", (g.usuario["id"], ident)).fetchone():
+            abort(404)
+        anotar(con, f"usuario:{g.usuario['nombre']}", "atender solicitud", "permitida", datos={"entrada": ident})
+    return redirect(url_for("panel.revision"))
 
 
 def en_csv(nombre, filas):

@@ -12,6 +12,8 @@
   <label>Nota nueva <textarea name="texto" rows="3" maxlength="2000" required></textarea></label><button>Añadir nota</button>
 </form>
 <ul class="notas">{% for n in notas %}<li><small>{{ n.creada|fecha }}, {{ n.autor }}</small>{{ n.texto }}</li>{% else %}<li class="vacio">Sin notas.</li>{% endfor %}</ul>
+{% if mensajes %}<h2>Mensajes aprobados</h2><p><small>El CRM no los envía: cópialos en tu correo.</small></p>
+<ul class="notas">{% for m in mensajes %}<li><small>{{ m.aprobado|fecha }}, {{ m.tipo }}</small><b>{{ m.asunto }}</b><br>{{ m.cuerpo }}</li>{% endfor %}</ul>{% endif %}
 </section>
 <section><h2>Incidencias</h2>
 <ul class="lista">{% for i in casos %}<li><a class="mono" href="{{ url_for('clientes.incidencia', caso=i.caso) }}">{{ i.caso }}</a> {{ i.titulo }} <small>{{ i.estado }}</small></li>{% else %}<li class="vacio">Sin incidencias.</li>{% endfor %}</ul>
