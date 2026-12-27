@@ -10,7 +10,8 @@ from psycopg.types.json import Jsonb
 @contextmanager
 def transaccion(usuario_id=None):
     """Conexión con el rol limitado. Sin usuario, las políticas no dejan ver ninguna fila."""
-    with psycopg.connect(os.environ["BD_APP"], row_factory=dict_row, connect_timeout=5) as con:
+    with psycopg.connect(os.environ["BD_APP"], row_factory=dict_row, connect_timeout=5,
+                         prepare_threshold=None) as con:
         con.execute("SELECT set_config('app.usuario', %s, true), set_config('timezone', 'Europe/Madrid', true)",
                     (str(usuario_id or ""),))
         yield con
