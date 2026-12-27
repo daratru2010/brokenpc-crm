@@ -36,6 +36,7 @@ AGENTES = [
     ("ensayador", "Ensaya reparaciones en un clon", 
      ["consultar_incidencia", "proponer_reparacion", "registrar_consumo"]),
     ("compras", "Compara precios y propone pedidos", ["buscar_productos", "proponer_pedido", "registrar_consumo"]),
+    ("mi-crm", "Busca clientes desde Claude Code", ["buscar_cliente"]),
     ("logs", "Resume registros de los servicios", ["crear_incidencia", "registrar_consumo"]),
 ]
 
