@@ -21,11 +21,15 @@ USUARIOS = [
 ]
 CLIENTES = [
     ("Panadería La Espiga", "pedidos@laespiga.example", "600000101", "activo", "marcos",
-     "Un servidor con la web de pedidos."),
-    ("Taller Motor Sur", "taller@motorsur.example", "600000102", "activo", "marcos", "Portátil e impresora en taller."),
-    ("Clínica Mar", "admin@clinicamar.example", "600000103", "activo", "sara", "Mantenimiento mensual."),
-    ("Librería Norte", "hola@librerianorte.example", "600000104", "potencial", "sara", "Pide presupuesto de copias."),
-    ("Gestoría Alameda", "info@alameda.example", "600000105", "inactivo", "noa", "Contrato terminado."),
+     "Un servidor con la web de pedidos.", "hosteleria", "2023-03-01"),
+    ("Taller Motor Sur", "taller@motorsur.example", "600000102", "activo", "marcos", "Portátil e impresora en taller.",
+     "taller", "2021-10-15"),
+    ("Clínica Mar", "admin@clinicamar.example", "600000103", "activo", "sara", "Mantenimiento mensual.",
+     "salud", "2019-05-20"),
+    ("Librería Norte", "hola@librerianorte.example", "600000104", "potencial", "sara", "Pide presupuesto de copias.",
+     "comercio", "2026-11-02"),
+    ("Gestoría Alameda", "info@alameda.example", "600000105", "inactivo", "noa", "Contrato terminado.",
+     "servicios", "2020-01-10"),
 ]
 AGENTES = [
     ("voz", "Atiende llamadas y propone citas", ["consultar_disponibilidad", "crear_cita", "crear_incidencia"]),
@@ -60,10 +64,11 @@ def sembrar(con, clave):
         ids[correo.split("@")[0]] = con.execute(
             "INSERT INTO usuarios (correo, nombre, rol, clave_hash) VALUES (%s, %s, %s, %s) RETURNING id",
             (correo, nombre, rol, generate_password_hash(clave))).fetchone()[0]
-    for nombre, correo, telefono, estado, propietario, nota in CLIENTES:
+    for nombre, correo, telefono, estado, propietario, nota, sector, desde in CLIENTES:
         cliente = con.execute(
-            "INSERT INTO clientes (nombre, correo, telefono, estado, propietario_id) VALUES (%s, %s, %s, %s, %s) "
-            "RETURNING id", (nombre, correo, telefono, estado, ids[propietario])).fetchone()[0]
+            "INSERT INTO clientes (nombre, correo, telefono, estado, propietario_id, sector, cliente_desde) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (nombre, correo, telefono, estado, ids[propietario], sector, desde)).fetchone()[0]
         con.execute("INSERT INTO notas (cliente_id, autor_id, texto) VALUES (%s, %s, %s)",
                     (cliente, ids[propietario], nota))
     espiga, taller, clinica = (con.execute("SELECT id FROM clientes WHERE nombre = %s", (c[0],)).fetchone()[0]

@@ -72,12 +72,12 @@ def tipo(p):
 def markdown():
     lineas = [
         "# API de la pasarela", "",
-        "Generado por `python -m crm.documentar` con los esquemas que validan cada petición. La versión para máquinas es `openapi.json`.", "", "## Llamada", "", "```bash",
+        "Generado por `python -m crm.documentar` con los esquemas que validan cada petición. La versión para máquinas es `openapi.json`.", "", "## Llamada", "", "```bash",  # noqa: E501
         "curl -X POST http://127.0.0.1:8090/api/acciones \\", "  -H \"Authorization: Bearer $CRM_TOKEN\" "
         "-H 'Content-Type: application/json' \\",
         "  -d '" + json.dumps({"accion": "buscar_cliente", "argumentos": {"nombre": "espiga"}, "clave": "ejemplo-0001"})
         + "'", "```", "",
-        "Cada agente tiene su credencial y su lista de acciones. `clave` identifica la petición: si se repite, se devuelve la primera respuesta y no se hace dos veces. Los correos, teléfonos, cuentas y credenciales "
+        "Cada agente tiene su credencial y su lista de acciones. `clave` identifica la petición: si se repite, se devuelve la primera respuesta y no se hace dos veces. Los correos, teléfonos, cuentas y credenciales "  # noqa: E501
         "salen tapados.", "", "## Acciones", ""]
     for nombre, s, doc, permiso in variantes():
         lineas += [f"### `{nombre}`", "", *([" ".join(x.strip() for x in doc), ""] if doc else [])]

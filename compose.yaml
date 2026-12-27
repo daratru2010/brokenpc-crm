@@ -45,6 +45,8 @@ services:
       BD_APP: postgresql://crm_app:${CLAVE_BD_APP}@bd/crm
       VERSION_CRM: ${VERSION_CRM:-local}
       FLASK_SECRET_KEY: ${FLASK_SECRET_KEY:?falta en .env}
+      # Servicio aparte (proyectos/abandono en el repositorio PI-5). Si no está, la ficha no enseña el riesgo
+      RIESGO_URL: ${RIESGO_URL-http://riesgo:8000}
     networks: [interna, salida]
     ports: ["127.0.0.1:${PUERTO_CRM:-8090}:8000"]
     mem_limit: 256m

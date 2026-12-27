@@ -84,3 +84,5 @@ fieldset { border: 0; padding: 0; margin: 0 0 1rem; } legend { font-weight: 600;
 .nueva { animation: llega 4s ease-out; }
 @keyframes llega { from { background: var(--tinte); box-shadow: inset 4px 0 var(--marca); } 70% { background: var(--tinte); box-shadow: inset 4px 0 var(--marca); } }
 @media (max-width: 640px) { .llegadas li { grid-template-columns: auto 1fr; } .llegadas li > span:last-of-type { grid-column: 1 / -1; } }
+.riesgo { border-left: 4px solid var(--linea); padding: .1rem 1rem; margin: 0 0 1.25rem; } .riesgo p { margin: .35rem 0; }
+.riesgo.medio { border-color: var(--marca); } .riesgo.alto { border-color: var(--rojo); }
