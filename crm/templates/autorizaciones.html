@@ -1,9 +1,9 @@
 {% extends 'base.html' %}{% block titulo %}Autorizaciones{% endblock %}
 {% block cuerpo %}<h1>Autorizaciones</h1>
-{% for s in filas if s.estado == 'pendiente' %}<article class="tarjeta solicitud"><p><small>{{ s.creada|fecha }}, lo pide el agente <b>{{ s.agente }}</b></small></p><h2>{{ s.efecto }}</h2>
+<div data-vivo="solicitudes">{% for s in filas if s.estado == 'pendiente' %}<article class="tarjeta solicitud"><p><small>{{ s.creada|fecha }}, lo pide el agente <b>{{ s.agente }}</b></small></p><h2>{{ s.efecto }}</h2>
 <dl class="ficha">{% for k, v in s.argumentos.items() if v is not sameas true and v %}<div><dt>{{ k }}</dt><dd>{{ v }}</dd></div>{% endfor %}{% if s.argumentos.ensayo_superado %}<div><dt>Ensayo en clon</dt><dd>superado, según el agente</dd></div>{% endif %}</dl>
 <form method="post" action="{{ url_for('panel.resolver', ident=s.id) }}" class="filtros"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <label>Motivo (opcional) <input name="motivo" maxlength="300"></label><button name="decision" value="aprobar">Aprobar</button><button class="plano" name="decision" value="rechazar">Rechazar</button></form></article>
 {% else %}<p class="vacio">No hay nada pendiente de autorizar.</p>{% endfor %}
 {% set hechas = filas|rejectattr('estado', 'equalto', 'pendiente')|list %}{% if hechas %}<h2>Decididas</h2><div class="tabla"><table><tr><th>Cuándo</th><th>Agente</th><th>Efecto</th><th>Decisión</th><th>Quién</th><th>Motivo</th></tr>
-{% for s in hechas %}<tr><td class="num">{{ s.decidida|fecha }}</td><td>{{ s.agente }}</td><td>{{ s.efecto }}</td><td>{{ s.estado }}</td><td>{{ s.decisor }}</td><td>{{ s.motivo }}</td></tr>{% endfor %}</table></div>{% endif %}{% endblock %}
+{% for s in hechas %}<tr><td class="num">{{ s.decidida|fecha }}</td><td>{{ s.agente }}</td><td>{{ s.efecto }}</td><td>{{ s.estado }}</td><td>{{ s.decisor }}</td><td>{{ s.motivo }}</td></tr>{% endfor %}</table></div>{% endif %}</div>{% endblock %}

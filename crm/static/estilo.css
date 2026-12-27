@@ -77,3 +77,10 @@ fieldset { border: 0; padding: 0; margin: 0 0 1rem; } legend { font-weight: 600;
   nav { flex-direction: row; flex-wrap: wrap; } .grupo { display: none; } .quien { margin-top: .5rem; }
 }
 .casilla { display: flex; gap: .5rem; align-items: center; } .casilla input { width: auto; margin: 0; }
+.llegadas { list-style: none; margin: 0; padding: 0; background: var(--papel); border: 1px solid var(--linea); border-radius: 8px; }
+.llegadas li { display: grid; grid-template-columns: 5rem 6rem minmax(0, 1fr) auto; gap: .25rem .85rem; padding: .65rem .85rem; align-items: baseline; overflow-wrap: anywhere; }
+.llegadas li + li { border-top: 1px solid var(--linea); }
+.falta { color: var(--ambar); font-weight: 600; white-space: nowrap; }
+.nueva { animation: llega 4s ease-out; }
+@keyframes llega { from { background: var(--tinte); box-shadow: inset 4px 0 var(--marca); } 70% { background: var(--tinte); box-shadow: inset 4px 0 var(--marca); } }
+@media (max-width: 640px) { .llegadas li { grid-template-columns: auto 1fr; } .llegadas li > span:last-of-type { grid-column: 1 / -1; } }

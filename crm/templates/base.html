@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block titulo %}Resumen{% endblock %} · BrokenPC Solutions</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+{% if g.usuario %}<script src="{{ url_for('static', filename='vivo.js') }}" defer></script>{% endif %}
 </head>
 <body>
 {% macro enlace(destino, texto, n=0) %}
@@ -13,7 +14,7 @@
 {% if g.usuario %}
 <header class="lateral">
   <p class="marca">BrokenPC <span>Solutions</span></p>
-  <nav aria-label="Principal">
+  <nav aria-label="Principal" data-vivo="menu">
     {{ enlace('panel.resumen', 'Resumen') }}
     {{ enlace('clientes.lista', 'Clientes') }}
     {{ enlace('clientes.incidencias', 'Incidencias') }}

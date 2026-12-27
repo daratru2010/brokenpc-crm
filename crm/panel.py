@@ -2,6 +2,7 @@
 import csv
 import io
 import time
+from datetime import datetime
 
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 
@@ -11,6 +12,7 @@ from .sesion import con_sesion, solo_responsable
 
 bp = Blueprint("panel", __name__)
 ATIENDEN = ("recepcion", "responsable")
+LLEGA = {"crear_cita": "Cita", "crear_lead": "Solicitud", "crear_incidencia": "Incidencia", "proponer_pedido": "Pedido"}
 
 
 @bp.app_context_processor
@@ -40,7 +42,20 @@ def resumen():
         citas = con.execute("SELECT t.inicio, t.motivo, c.nombre AS cliente FROM citas t JOIN clientes c "
                             "ON c.id = t.cliente_id WHERE t.estado = 'confirmada' AND t.fin > now() "
                             "ORDER BY t.inicio LIMIT 5").fetchall()
-    return render_template("resumen.html", n=n, casos=casos, citas=citas)
+        # El registro solo lo ve la responsable: para los demás esta lista sale vacía. Una solicitud y su apunte se
+        # guardan en la misma transacción, así que comparten la hora
+        nuevo = con.execute("SELECT r.id, r.momento, r.actor, r.accion, r.caso, r.datos->'argumentos' AS datos, "
+                            "s.estado FROM registro r LEFT JOIN solicitudes s ON s.creada = r.momento "
+                            "AND s.accion = r.accion WHERE r.accion = ANY(%s) "
+                            "AND r.decision IN ('permitida', 'pendiente') AND r.actor LIKE 'agente:%%' "
+                            "AND r.momento > now() - interval '1 day' ORDER BY r.id DESC LIMIT 6",
+                            (list(LLEGA),)).fetchall()
+    for f in nuevo:
+        f["tipo"] = LLEGA[f["accion"]]
+        f["agente"] = f["actor"].removeprefix("agente:")
+        inicio = f["datos"].get("inicio")
+        f["cuando"] = datetime.fromisoformat(inicio) if inicio else None
+    return render_template("resumen.html", n=n, casos=casos, citas=citas, nuevo=nuevo)
 
 
 @bp.get("/agentes")

@@ -54,6 +54,7 @@ def crear_app(**ajustes):
     @app.after_request
     def cabeceras(r):
         r.headers["Content-Security-Policy"] = ("default-src 'none'; style-src 'self'; img-src 'self'; "
+                                                "script-src 'self'; connect-src 'self'; "
                                                 "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
         r.headers["X-Content-Type-Options"] = "nosniff"
         r.headers["Referrer-Policy"] = "same-origin"
