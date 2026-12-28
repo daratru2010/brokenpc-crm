@@ -184,7 +184,8 @@ def test_si_otro_empieza_despues_no_se_activa_su_secreto(obligatorio, dueno, cod
     intruso.clave()
     visto = clave_en_pantalla(intruso)
     r = lucia.c.post("/seguridad", data={"csrf_token": pagina, "codigo": codigo(0, visto)})
-    assert r.status_code == 401 and not lucia.dentro()
+    assert r.location.endswith("/seguridad") and not lucia.dentro()
+    assert dueno.execute("SELECT count(*) FROM registro WHERE accion = 'activar segundo factor'").fetchone()[0] == 0
     assert dueno.execute("SELECT activado FROM segundo_factor").fetchone()[0] is None
 
 
@@ -319,5 +320,98 @@ def test_un_usuario_desactivado_a_medias_vuelve_a_la_entrada(obligatorio, dueno)
     n.clave()
     ficha = ficha_csrf(n.c.get("/seguridad").text)
     dueno.execute("UPDATE usuarios SET activo = false WHERE correo = %s", (CORREO,))
+    r = n.c.post("/seguridad", data={"csrf_token": ficha, "codigo": "1"})
+    assert r.status_code == 302 and not n.dentro()
     assert n.c.get("/seguridad").location.endswith("/entrar")
-    assert n.c.post("/seguridad", data={"csrf_token": ficha, "codigo": "1"}).status_code in (302, 400)
+
+
+# --- Segunda revisión ---
+
+
+def test_reiniciar_quita_el_bloqueo_diario(obligatorio, dueno, codigo):
+    dueno.execute("INSERT INTO registro (actor, accion, decision, momento) SELECT %s, 'segundo factor', 'denegada', "
+                  "now() - interval '1 hour' FROM generate_series(1, 20)", (f"acceso:{CORREO}",))
+    n = Entrada(obligatorio)
+    n.clave()
+    assert n.enviar("/seguridad", "/seguridad", codigo=codigo_de(n)).status_code == 429
+    factor.reiniciar(dueno, CORREO)
+    n = Entrada(obligatorio)
+    n.clave()
+    assert n.enviar("/seguridad", "/seguridad", codigo=codigo_de(n)).status_code == 200 and n.dentro()
+
+
+def codigo_de(n):
+    return factor.codigo(clave_en_pantalla(n), int(factor.time.time()) // 30)
+
+
+def test_cambiar_de_movil_con_un_codigo_de_recuperacion(obligatorio, dueno, activado, codigo):
+    perdido, n = secreto(obligatorio, dueno), Entrada(obligatorio)
+    n.clave()
+    n.codigo(activado[0])
+    for clave, valor in (("mala", activado[1]), (CLAVE, "000000")):
+        n.enviar("/seguridad/movil", "/seguridad", clave=clave, codigo=valor)
+        assert n.dentro() and secreto(obligatorio, dueno) == perdido
+    n.enviar("/seguridad/movil", "/seguridad", clave=CLAVE, codigo=activado[1])
+    assert not n.dentro() and clave_en_pantalla(n) != perdido
+    assert n.enviar("/seguridad", "/seguridad", codigo=codigo_de(n)).status_code == 200 and n.dentro()
+    for valor in (factor.codigo(perdido, int(factor.time.time()) // 30 + 1), activado[2]):
+        otra = Entrada(obligatorio)
+        otra.clave()
+        assert otra.codigo(valor).status_code == 401 and not otra.dentro()
+
+
+def test_si_se_activa_a_mitad_de_una_entrada_esa_sesion_no_vale(app, dueno, monkeypatch):
+    from crm import sesion
+    abrir = sesion.abrir
+
+    def con_activacion(ident, version=None):
+        dueno.execute("INSERT INTO segundo_factor (usuario_id, semilla, intento, activado) "
+                      "VALUES (%s, 'x', 'x', now())", (ident,))
+        dueno.execute("UPDATE usuarios SET sesion = sesion + 1 WHERE id = %s", (ident,))
+        abrir(ident, version)
+    monkeypatch.setattr(sesion, "abrir", con_activacion)
+    n = Entrada(app)
+    n.clave()
+    assert not n.dentro()
+
+
+def test_un_alta_solo_vale_con_su_intento(app, dueno, codigo):
+    n = Entrada(app)
+    n.clave()
+    n.enviar("/seguridad/clave", "/seguridad", clave=CLAVE)
+    n.c.get("/seguridad")
+    ident = dueno.execute("SELECT usuario_id FROM segundo_factor").fetchone()[0]
+    with app.app_context():
+        assert factor.intentar(ident, codigo(), "activar segundo factor", "de otro") == 401
+
+
+@pytest.mark.parametrize("accion", ["activar segundo factor", "quitar segundo factor", "segundo factor",
+                                    "códigos nuevos del segundo factor", "cambiar el móvil del segundo factor"])
+def test_todos_los_fallos_de_codigo_cuentan_para_el_limite_diario(dueno, accion):
+    dueno.execute("INSERT INTO registro (actor, accion, decision) VALUES (%s, %s, 'denegada')",
+                  (f"acceso:{CORREO}", accion))
+    assert dueno.execute("SELECT fallos_de_codigo(%s)", (CORREO,)).fetchone()[0] == 1
+
+
+def test_los_fallos_de_contrasena_y_de_codigo_suman(app, dueno, activado, codigo):
+    n, otro = Entrada(app), Entrada(app)
+    n.clave()
+    for _ in range(3):
+        n.codigo("000000")
+    for _ in range(2):
+        otro.enviar("/entrar", correo=CORREO, clave="mala")
+    assert n.codigo(codigo()).status_code == 429
+
+
+@pytest.mark.parametrize("ruta", ["/entrar/codigo", "/seguridad"])
+def test_enviar_el_codigo_tarde_no_sirve(app, request, monkeypatch, codigo, ruta):
+    if ruta == "/seguridad":
+        app.config["DOBLE_FACTOR"] = True
+    else:
+        request.getfixturevalue("activado")
+    n = Entrada(app)
+    n.clave()
+    ficha, valor = ficha_csrf(n.c.get(ruta).text), codigo()
+    ahora = factor.time.time()
+    monkeypatch.setattr(factor, "time", SimpleNamespace(time=lambda: ahora + 301))
+    assert n.c.post(ruta, data={"csrf_token": ficha, "codigo": valor}).location.endswith("/entrar") and not n.dentro()

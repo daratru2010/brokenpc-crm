@@ -8,6 +8,10 @@
 <div class="tarjeta"><p>Está activado: para entrar hacen falta tu contraseña y un código.</p>
 <form method="post" action="{{ url_for('factor.otros_codigos') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <label>Código <input name="codigo" autocomplete="one-time-code" required></label><button class="plano">Cambiar los códigos de recuperación</button></form>
+<h2>Cambiar de móvil</h2><p>El anterior dejará de servir. Si ya no lo tienes, usa un código de recuperación. Activa el nuevo a continuación, sin dejarlo a medias.</p>
+<form method="post" action="{{ url_for('factor.cambiar_movil') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>Contraseña <input name="clave" type="password" autocomplete="current-password" required></label>
+<label>Código <input name="codigo" autocomplete="one-time-code" required></label><button class="plano">Cambiar de móvil</button></form>
 {% if not config.DOBLE_FACTOR %}<form method="post" action="{{ url_for('factor.quitar') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <label>Código <input name="codigo" autocomplete="one-time-code" required></label><button class="plano">Quitarlo</button></form>{% endif %}</div>
 {% elif pedir_clave %}

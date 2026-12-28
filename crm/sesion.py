@@ -24,11 +24,12 @@ def cargar_usuario():
             g.usuario = None
 
 
-def abrir(ident):
+def abrir(ident, version=None):
     """Sesión completa: ya se ha comprobado todo lo que hacía falta."""
     session.clear()
-    with transaccion(ident) as con:
-        version = con.execute("SELECT sesion FROM usuarios WHERE id = %s", (ident,)).fetchone()["sesion"]
+    if version is None:
+        with transaccion(ident) as con:
+            version = con.execute("SELECT sesion FROM usuarios WHERE id = %s", (ident,)).fetchone()["sesion"]
     session.update(usuario=ident, version=version)
     session.permanent = True
 

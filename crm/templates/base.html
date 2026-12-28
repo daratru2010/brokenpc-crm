@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block titulo %}Resumen{% endblock %} · BrokenPC Solutions</title>
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
 {% if g.usuario %}<script src="{{ url_for('static', filename='vivo.js') }}" defer></script>{% endif %}
 </head>
@@ -13,7 +14,7 @@
 {% endmacro %}
 {% if g.usuario %}
 <header class="lateral">
-  <p class="marca">BrokenPC <span>Solutions</span></p>
+  <p class="marca"><img src="{{ url_for('static', filename='favicon.svg') }}" alt="" width="26" height="26">BrokenPC <span>Solutions</span></p>
   <nav aria-label="Principal" data-vivo="menu">
     {{ enlace('panel.resumen', 'Resumen') }}
     {{ enlace('clientes.lista', 'Clientes') }}
