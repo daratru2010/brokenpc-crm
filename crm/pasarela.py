@@ -21,7 +21,8 @@ from .bd import anotar, transaccion
 
 bp = Blueprint("pasarela", __name__)
 MADRID = ZoneInfo("Europe/Madrid")
-APERTURA, CIERRE, DURACION = time(9), time(18), timedelta(minutes=30)
+TRAMOS = ((time(8, 30), time(14, 30)), (time(17), time(19, 30)))      # atención al público, de lunes a viernes
+DURACION = timedelta(minutes=30)
 MAX_POR_MINUTO = 30
 MAX_DESCONOCIDOS = 20              # accesos con credencial falsa que se anotan por minuto
 Texto = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=160,
@@ -150,16 +151,16 @@ def filtrar(valor):
 
 
 def huecos(con, dia):
-    desde = datetime.combine(dia, APERTURA, MADRID)
-    hasta = datetime.combine(dia, CIERRE, MADRID)
     if dia.weekday() > 4:
         return []
-    ocupadas = con.execute("SELECT inicio, fin FROM horas_ocupadas(%s, %s)", (desde, hasta)).fetchall()
-    libres, inicio, ahora = [], desde, datetime.now(MADRID)
-    while inicio < hasta:
-        if inicio > ahora and not any(o["inicio"] < inicio + DURACION and o["fin"] > inicio for o in ocupadas):
-            libres.append(inicio)
-        inicio += DURACION
+    libres, ahora = [], datetime.now(MADRID)
+    for apertura, cierre in TRAMOS:
+        inicio, hasta = (datetime.combine(dia, h, MADRID) for h in (apertura, cierre))
+        ocupadas = con.execute("SELECT inicio, fin FROM horas_ocupadas(%s, %s)", (inicio, hasta)).fetchall()
+        while inicio < hasta:
+            if inicio > ahora and not any(o["inicio"] < inicio + DURACION and o["fin"] > inicio for o in ocupadas):
+                libres.append(inicio)
+            inicio += DURACION
     return libres
 
 

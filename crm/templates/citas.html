@@ -5,7 +5,7 @@
 <fieldset><legend>Huecos libres del {{ dia.strftime('%d/%m/%Y') }}</legend><div class="huecos">{% for h in libres %}<label><input type="radio" name="hora" value="{{ h.strftime('%H:%M') }}" required><span>{{ h.strftime('%H:%M') }}</span></label>{% endfor %}</div></fieldset>
 <label>Cliente <select name="cliente">{% for c in clientes %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></label>
 <label>Motivo <input name="motivo" minlength="3" maxlength="200" required></label><button>Reservar</button></form>
-{% else %}<p class="vacio">No quedan huecos ese día. Se atiende de lunes a viernes, de 9:00 a 18:00.</p>{% endif %}
+{% else %}<p class="vacio">No quedan huecos ese día. Se atiende de lunes a viernes, de 8:30 a 14:30 y de 17:00 a 19:30.</p>{% endif %}
 <h2>Agenda</h2>
 {% if filas %}<div class="tabla"><table><tr><th>Cuándo</th><th>Cliente</th><th>Motivo</th><th>Origen</th><th>Estado</th></tr>
 {% for t in filas %}<tr><td class="num">{{ t.inicio|fecha }}</td><td>{{ t.cliente }}</td><td>{{ t.motivo }}</td><td>{{ t.origen }}</td><td>{% if t.estado == 'confirmada' %}<form method="post" action="{{ url_for('clientes.anular', ident=t.id) }}" class="en-linea"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">confirmada <button class="plano">Anular</button></form>{% else %}{{ t.estado }}{% endif %}</td></tr>{% endfor %}</table></div>
