@@ -1,0 +1,10 @@
+.env
+.env.*
+.claude
+.github
+tests
+docs
+ci
+db
+despliegue
+infraestructura
