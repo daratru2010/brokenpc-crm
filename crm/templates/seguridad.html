@@ -6,8 +6,17 @@
 <p><a href="{{ url_for('panel.resumen') }}">Ya los he guardado</a></p></div>
 {% elif activo %}
 <div class="tarjeta"><p>Está activado: para entrar hacen falta tu contraseña y un código.</p>
+<form method="post" action="{{ url_for('factor.otros_codigos') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label>Código <input name="codigo" autocomplete="one-time-code" required></label><button class="plano">Cambiar los códigos de recuperación</button></form>
 {% if not config.DOBLE_FACTOR %}<form method="post" action="{{ url_for('factor.quitar') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <label>Código <input name="codigo" autocomplete="one-time-code" required></label><button class="plano">Quitarlo</button></form>{% endif %}</div>
+{% elif pedir_clave %}
+<form method="post" class="tarjeta" action="{{ url_for('factor.confirmar_clave') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p>Para activarlo, confirma primero que eres tú.</p>
+  <label>Contraseña <input name="clave" type="password" autocomplete="current-password" required></label>
+  <button>Continuar</button>
+</form>
 {% else %}
 <form method="post" class="tarjeta">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
