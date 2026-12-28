@@ -33,10 +33,15 @@ def secreto_de(semilla):
     return base64.b32encode(hmac.new(clave, b"totp:" + semilla.encode(), hashlib.sha256).digest()[:20]).decode()
 
 
+def contador(correo):
+    """Los fallos que llegan de Internet cuentan aparte: nadie de fuera puede bloquear la entrada desde el taller."""
+    return ("exterior:" if current_app.config["EXTERIOR"] else "") + correo
+
+
 def bloqueado(con, correo):
     """Demasiados fallos recientes. El cerrojo pone en fila los intentos de una cuenta: a la vez no pasa ninguno."""
-    con.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ("acceso:" + correo,))
-    return con.execute("SELECT fallos_recientes(%s) AS n", (correo,)).fetchone()["n"] >= MAX_FALLOS
+    con.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ("acceso:" + contador(correo),))
+    return con.execute("SELECT fallos_recientes(%s) AS n", (contador(correo),)).fetchone()["n"] >= MAX_FALLOS
 
 
 def comprobar(con, ident, escrito, alta=None):
@@ -70,10 +75,10 @@ def intentar(ident, escrito, accion, alta=None, al_acertar=None):
             return 401
         correo = cuenta["correo"]
         if bloqueado(con, correo) or \
-                con.execute("SELECT fallos_de_codigo(%s) AS n", (correo,)).fetchone()["n"] >= MAX_DIARIO:
+                con.execute("SELECT fallos_de_codigo(%s) AS n", (contador(correo),)).fetchone()["n"] >= MAX_DIARIO:
             return 429
         bien = comprobar(con, ident, escrito, alta)
-        anotar(con, "acceso:" + correo, accion, "permitida" if bien else "denegada")
+        anotar(con, "acceso:" + contador(correo), accion, "permitida" if bien else "denegada")
         if bien and al_acertar:
             al_acertar(con)
     return 200 if bien else 401
@@ -99,6 +104,10 @@ def despues_de_la_clave(ident):
     if not cuenta:
         return redirect(url_for("sesion.entrar"))
     con_factor = cuenta["factor"]
+    if not con_factor and current_app.config["EXTERIOR"]:
+        # Si se pudiera activar desde fuera, con una contraseña robada bastaría para quedarse la cuenta
+        flash("Activa primero el segundo factor desde el taller.", "error")
+        return redirect(url_for("sesion.entrar"))
     if not con_factor and not current_app.config["DOBLE_FACTOR"]:
         abrir(ident, cuenta["sesion"])
         return redirect(url_for("panel.resumen"))
@@ -167,6 +176,8 @@ def seguridad():
     ident = g.usuario["id"] if g.usuario else puerta
     if not ident:
         return redirect(url_for("sesion.entrar"))
+    if current_app.config["EXTERIOR"]:
+        abort(404)
     if activo(ident):
         return render_template("seguridad.html", activo=True) if g.usuario else redirect(url_for("factor.pedir"))
     if puerta != ident:                 # una sesión abierta no basta: puede ser un equipo desatendido
@@ -202,6 +213,8 @@ def confirmar_clave():
     from .sesion import comprobar_clave
     if not g.usuario:
         return redirect(url_for("sesion.entrar"))
+    if current_app.config["EXTERIOR"]:
+        abort(404)
     with transaccion(g.usuario["id"]) as con:
         correo = con.execute("SELECT correo FROM usuarios WHERE id = %s", (g.usuario["id"],)).fetchone()["correo"]
     estado, _ = comprobar_clave(correo, request.form.get("clave", ""), "confirmar contraseña")
@@ -233,6 +246,8 @@ def cambiar_movil():
     from .sesion import comprobar_clave
     if not g.usuario:
         return redirect(url_for("sesion.entrar"))
+    if current_app.config["EXTERIOR"]:
+        abort(404)
     ident = g.usuario["id"]
     with transaccion(ident) as con:
         correo = con.execute("SELECT correo FROM usuarios WHERE id = %s", (ident,)).fetchone()["correo"]

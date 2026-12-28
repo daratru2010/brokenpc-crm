@@ -60,7 +60,7 @@ def comprobar_clave(correo, clave, accion="entrar"):
             return 429, None
         cuenta = con.execute("SELECT * FROM buscar_acceso(%s)", (correo,)).fetchone()
         valida = check_password_hash(cuenta["clave_hash"] if cuenta else SENUELO, clave) and cuenta is not None
-        anotar(con, f"acceso:{correo}", accion, "permitida" if valida else "denegada")
+        anotar(con, "acceso:" + factor.contador(correo), accion, "permitida" if valida else "denegada")
     return (200, cuenta) if valida else (401, None)
 
 

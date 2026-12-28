@@ -33,7 +33,7 @@
   </nav>
   <form class="quien" method="post" action="{{ url_for('sesion.salir') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <span>{{ g.usuario.nombre }}<small>{{ g.usuario.rol }} · <a href="{{ url_for('factor.seguridad') }}">seguridad</a></small></span>
+    <span>{{ g.usuario.nombre }}<small>{{ g.usuario.rol }} · {% if config.EXTERIOR %}desde fuera{% else %}<a href="{{ url_for('factor.seguridad') }}">seguridad</a>{% endif %}</small></span>
     <button class="plano">Salir</button>
   </form>
 </header>

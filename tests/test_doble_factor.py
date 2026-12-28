@@ -403,6 +403,60 @@ def test_los_fallos_de_contrasena_y_de_codigo_suman(app, dueno, activado, codigo
     assert n.codigo(codigo()).status_code == 429
 
 
+@pytest.fixture
+def fuera():
+    """La puerta que se ve desde Internet, con la misma base de datos y la misma clave."""
+    return crear_app(SECRET_KEY="x" * 40, EXTERIOR=True, TESTING=True)
+
+
+class Lejos(Entrada):
+    """Entra con HTTPS, como quien llega por el dominio."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        abrir = self.c.open
+        self.c.open = lambda *a, **k: abrir(*a, **{"base_url": "https://panel.example", "headers": {
+            "Referer": "https://panel.example/"}, **k})
+
+    def dentro(self):
+        return self.c.get("/clientes").status_code == 200
+
+
+def test_desde_fuera_sin_factor_no_se_entra_ni_se_activa(fuera, dueno):
+    n = Lejos(fuera)
+    assert n.clave().location.endswith("/entrar") and not n.dentro()
+    assert n.c.get("/seguridad").status_code in (302, 404)
+    assert dueno.execute("SELECT count(*) FROM segundo_factor").fetchone()[0] == 0
+
+
+def test_desde_fuera_se_entra_con_contrasena_y_codigo(app, fuera, dueno, activado):
+    fuera.config["SECRET_KEY"] = app.config["SECRET_KEY"]
+    n = Lejos(fuera)
+    n.clave()
+    assert not n.dentro()
+    r = n.codigo(activado[0])
+    assert "Secure" in r.headers["Set-Cookie"] and "SameSite=Strict" in r.headers["Set-Cookie"] and n.dentro()
+    assert n.c.get("/seguridad").status_code == 404
+    for ruta in ("/seguridad/movil", "/seguridad/clave"):
+        assert n.enviar(ruta, "/clientes/nuevo", clave=CLAVE, codigo=activado[1]).status_code == 404
+
+
+def test_desde_fuera_no_hay_api(fuera):
+    n = Lejos(fuera)
+    assert n.c.get("/api/sesion").status_code == 404 and n.c.post("/api/acciones", json={}).status_code == 404
+
+
+def test_los_fallos_de_fuera_no_bloquean_la_entrada_del_taller(app, fuera, activado, codigo):
+    lejos = Lejos(fuera)
+    for _ in range(6):
+        r = lejos.enviar("/entrar", correo=CORREO, clave="mala")
+    assert r.status_code == 429
+    n = Entrada(app)
+    n.clave()
+    n.codigo(codigo())
+    assert n.dentro()
+
+
 @pytest.mark.parametrize("ruta", ["/entrar/codigo", "/seguridad"])
 def test_enviar_el_codigo_tarde_no_sirve(app, request, monkeypatch, codigo, ruta):
     if ruta == "/seguridad":
