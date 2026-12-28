@@ -48,7 +48,9 @@ def test_salida_con_dato_sensible(agente, dueno):
 def test_cita_correcta_y_hueco_repetido(agente, lunes):
     voz = agente("voz")
     datos = {"telefono": ESPIGA, "inicio": f"{lunes}T11:00", "motivo": "Revisión", "confirmada": True}
-    assert "11:00" in voz("consultar_disponibilidad", dia=str(lunes)).json["huecos"]
+    libres = voz("consultar_disponibilidad", dia=str(lunes)).json["huecos"]
+    assert (libres[0], libres[-1]) == ("08:30", "19:00") and "14:00" in libres and not {"14:30", "16:30"} & set(libres)
+    assert "11:00" in libres
     assert voz("crear_cita", **datos).json["cita"] == f"{lunes:%d/%m/%Y} 11:00"
     assert "11:00" not in voz("consultar_disponibilidad", dia=str(lunes)).json["huecos"]
     assert voz("crear_cita", **datos).status_code == 409

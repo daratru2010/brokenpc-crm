@@ -33,10 +33,15 @@ def secreto_de(semilla):
     return base64.b32encode(hmac.new(clave, b"totp:" + semilla.encode(), hashlib.sha256).digest()[:20]).decode()
 
 
+def contador(correo):
+    """Los fallos que llegan de Internet cuentan aparte: nadie de fuera puede bloquear la entrada desde el taller."""
+    return ("exterior:" if current_app.config["EXTERIOR"] else "") + correo
+
+
 def bloqueado(con, correo):
     """Demasiados fallos recientes. El cerrojo pone en fila los intentos de una cuenta: a la vez no pasa ninguno."""
-    con.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ("acceso:" + correo,))
-    return con.execute("SELECT fallos_recientes(%s) AS n", (correo,)).fetchone()["n"] >= MAX_FALLOS
+    con.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ("acceso:" + contador(correo),))
+    return con.execute("SELECT fallos_recientes(%s) AS n", (contador(correo),)).fetchone()["n"] >= MAX_FALLOS
 
 
 def comprobar(con, ident, escrito, alta=None):
@@ -70,10 +75,10 @@ def intentar(ident, escrito, accion, alta=None, al_acertar=None):
             return 401
         correo = cuenta["correo"]
         if bloqueado(con, correo) or \
-                con.execute("SELECT fallos_de_codigo(%s) AS n", (correo,)).fetchone()["n"] >= MAX_DIARIO:
+                con.execute("SELECT fallos_de_codigo(%s) AS n", (contador(correo),)).fetchone()["n"] >= MAX_DIARIO:
             return 429
         bien = comprobar(con, ident, escrito, alta)
-        anotar(con, "acceso:" + correo, accion, "permitida" if bien else "denegada")
+        anotar(con, "acceso:" + contador(correo), accion, "permitida" if bien else "denegada")
         if bien and al_acertar:
             al_acertar(con)
     return 200 if bien else 401
@@ -93,9 +98,18 @@ def activo(ident):
 def despues_de_la_clave(ident):
     """La contraseña es correcta: se pide el código, se obliga a activarlo o se entra."""
     from .sesion import abrir
-    con_factor = activo(ident)
+    with transaccion(ident) as con:     # en una sola consulta: si se activa mientras tanto, esta versión ya no vale
+        cuenta = con.execute("SELECT sesion, EXISTS (SELECT 1 FROM segundo_factor WHERE usuario_id = u.id "
+                             "AND activado IS NOT NULL) AS factor FROM usuarios u WHERE id = %s", (ident,)).fetchone()
+    if not cuenta:
+        return redirect(url_for("sesion.entrar"))
+    con_factor = cuenta["factor"]
+    if not con_factor and current_app.config["EXTERIOR"]:
+        # Si se pudiera activar desde fuera, con una contraseña robada bastaría para quedarse la cuenta
+        flash("Activa primero el segundo factor desde el taller.", "error")
+        return redirect(url_for("sesion.entrar"))
     if not con_factor and not current_app.config["DOBLE_FACTOR"]:
-        abrir(ident)
+        abrir(ident, cuenta["sesion"])
         return redirect(url_for("panel.resumen"))
     session.clear()
     session.update(pendiente=ident, hasta=int(time.time()) + ESPERA)
@@ -122,8 +136,10 @@ def pedir():
     return render_template("codigo.html"), estado
 
 
-def nuevo_secreto(ident):
+def secreto_del_alta(ident, crear):
     """El de este mismo intento o uno nuevo. Si alguien empezó antes con la contraseña, el suyo deja de valer.
+
+    Al enviar el código no se crea otro: cambiaría el dibujo que la persona acaba de escanear.
 
     No va en la cookie, que está firmada pero se puede leer.
     """
@@ -132,10 +148,12 @@ def nuevo_secreto(ident):
         cuenta = con.execute("SELECT correo FROM usuarios WHERE id = %s AND activo", (ident,)).fetchone()
         if not cuenta:
             return None
-        con.execute("INSERT INTO segundo_factor AS s (usuario_id, semilla, intento) VALUES (%s, %s, %s) "
-                    "ON CONFLICT (usuario_id) DO UPDATE SET semilla = excluded.semilla, intento = excluded.intento, "
-                    "ultimo_paso = 0 WHERE s.activado IS NULL AND s.intento <> excluded.intento",
-                    (ident, secrets.token_hex(20), huella(alta)))
+        if crear:
+            con.execute("INSERT INTO segundo_factor AS s (usuario_id, semilla, intento) VALUES (%s, %s, %s) "
+                        "ON CONFLICT (usuario_id) DO UPDATE SET semilla = excluded.semilla, "
+                        "intento = excluded.intento, ultimo_paso = 0 "
+                        "WHERE s.activado IS NULL AND s.intento <> excluded.intento",
+                        (ident, secrets.token_hex(20), huella(alta)))
         f = con.execute("SELECT semilla FROM segundo_factor WHERE usuario_id = %s AND activado IS NULL "
                         "AND intento = %s", (ident, huella(alta))).fetchone()
     return f and {"correo": cuenta["correo"], "secreto": secreto_de(f["semilla"])}
@@ -158,11 +176,17 @@ def seguridad():
     ident = g.usuario["id"] if g.usuario else puerta
     if not ident:
         return redirect(url_for("sesion.entrar"))
+    if current_app.config["EXTERIOR"]:
+        abort(404)
     if activo(ident):
         return render_template("seguridad.html", activo=True) if g.usuario else redirect(url_for("factor.pedir"))
     if puerta != ident:                 # una sesión abierta no basta: puede ser un equipo desatendido
         return render_template("seguridad.html", pedir_clave=True)
-    s = nuevo_secreto(ident)
+    s = secreto_del_alta(ident, crear=request.method == "GET")
+    if not s and request.method == "POST":
+        flash("Se ha empezado otra activación de esta cuenta. Escanea el dibujo nuevo; si no has sido tú, avisa.",
+              "error")
+        return redirect(url_for("factor.seguridad"))
     if not s:
         session.clear()
         return redirect(url_for("sesion.entrar"))
@@ -189,6 +213,8 @@ def confirmar_clave():
     from .sesion import comprobar_clave
     if not g.usuario:
         return redirect(url_for("sesion.entrar"))
+    if current_app.config["EXTERIOR"]:
+        abort(404)
     with transaccion(g.usuario["id"]) as con:
         correo = con.execute("SELECT correo FROM usuarios WHERE id = %s", (g.usuario["id"],)).fetchone()["correo"]
     estado, _ = comprobar_clave(correo, request.form.get("clave", ""), "confirmar contraseña")
@@ -211,6 +237,36 @@ def otros_codigos():
     if estado == 200:
         return render_template("seguridad.html", codigos=nuevos)
     avisar(estado)
+    return redirect(url_for("factor.seguridad"))
+
+
+@bp.post("/seguridad/movil")
+def cambiar_movil():
+    """Móvil nuevo, perdido o robado: con la contraseña y un código, también de recuperación, se empieza de cero."""
+    from .sesion import comprobar_clave
+    if not g.usuario:
+        return redirect(url_for("sesion.entrar"))
+    if current_app.config["EXTERIOR"]:
+        abort(404)
+    ident = g.usuario["id"]
+    with transaccion(ident) as con:
+        correo = con.execute("SELECT correo FROM usuarios WHERE id = %s", (ident,)).fetchone()["correo"]
+
+    def soltar(con):
+        borrar(con, ident)
+        con.execute("SELECT cerrar_sesiones()")
+
+    estado, _ = comprobar_clave(correo, request.form.get("clave", ""), "confirmar contraseña")
+    if estado == 200:
+        estado = intentar(ident, request.form.get("codigo", ""), "cambiar el móvil del segundo factor",
+                          al_acertar=soltar)
+    if estado == 200:
+        session.clear()
+        session.update(pendiente=ident, hasta=int(time.time()) + ESPERA)
+    elif estado == 429:
+        avisar(estado)
+    else:
+        flash("La contraseña o el código no son correctos.", "error")
     return redirect(url_for("factor.seguridad"))
 
 

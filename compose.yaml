@@ -39,9 +39,9 @@ services:
       BD_DUENO: postgresql://crm_dueno:${CLAVE_BD_DUENO}@bd/crm
       CLAVE_DEMO: ${CLAVE_DEMO:?falta en .env}
 
-  web:
+  web: &web
     <<: *crm
-    environment:
+    environment: &entorno
       BD_APP: postgresql://crm_app:${CLAVE_BD_APP}@bd/crm
       VERSION_CRM: ${VERSION_CRM:-local}
       FLASK_SECRET_KEY: ${FLASK_SECRET_KEY:?falta en .env}
@@ -55,6 +55,16 @@ services:
     depends_on:
       bd: {condition: service_healthy}
       preparar: {condition: service_completed_successfully}
+
+  # El mismo panel para verlo desde fuera: doble factor obligatorio, sin API y sin activar cuentas nuevas.
+  # Solo arranca si se pide: docker compose --profile exterior up -d
+  exterior:
+    <<: *web
+    profiles: [exterior]
+    environment:
+      <<: *entorno
+      CRM_EXTERIOR: "1"
+    ports: ["127.0.0.1:${PUERTO_EXTERIOR:-8091}:8000"]
 
 networks:
   interna: {internal: true}

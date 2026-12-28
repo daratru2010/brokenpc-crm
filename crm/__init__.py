@@ -22,9 +22,12 @@ def crear_app(**ajustes):
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("CRM_HTTPS") == "1",
         DOBLE_FACTOR=os.environ.get("CRM_DOBLE_FACTOR") == "1",     # obligatorio para entrar
+        EXTERIOR=os.environ.get("CRM_EXTERIOR") == "1",             # la puerta que se ve desde Internet
         PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
     )
     app.config.update(ajustes)
+    if app.config["EXTERIOR"]:
+        app.config.update(DOBLE_FACTOR=True, SESSION_COOKIE_SECURE=True, SESSION_COOKIE_SAMESITE="Strict")
     if len(app.config["SECRET_KEY"] or "") < 32:
         raise RuntimeError("FLASK_SECRET_KEY falta o tiene menos de 32 caracteres")
     csrf.init_app(app)
@@ -41,6 +44,12 @@ def crear_app(**ajustes):
         """PostgreSQL no admite el carácter nulo. Se rechaza aquí para no repetir la comprobación en cada campo."""
         if any("\x00" in v for _, v in request.values.items(multi=True)):
             abort(400)
+
+    @app.before_request
+    def solo_personas():
+        """Desde Internet solo entran personas: los agentes y los servicios del equipo usan la puerta interior."""
+        if app.config["EXTERIOR"] and request.path.startswith("/api/"):
+            abort(404)
 
     @app.get("/salud")
     def salud():
@@ -59,6 +68,9 @@ def crear_app(**ajustes):
                                                 "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
         r.headers["X-Content-Type-Options"] = "nosniff"
         r.headers["Referrer-Policy"] = "same-origin"
+        if app.config["EXTERIOR"]:
+            r.headers["X-Robots-Tag"] = "noindex, nofollow"
+            r.headers["Strict-Transport-Security"] = "max-age=86400"
         if request.endpoint != "static":
             r.headers["Cache-Control"] = "no-store"
         return r
