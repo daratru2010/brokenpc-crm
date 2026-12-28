@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block titulo %}Resumen{% endblock %} · BrokenPC Solutions</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='estilo.css') }}">
+{% if g.usuario %}<script src="{{ url_for('static', filename='vivo.js') }}" defer></script>{% endif %}
 </head>
 <body>
 {% macro enlace(destino, texto, n=0) %}
@@ -13,14 +14,16 @@
 {% if g.usuario %}
 <header class="lateral">
   <p class="marca">BrokenPC <span>Solutions</span></p>
-  <nav aria-label="Principal">
+  <nav aria-label="Principal" data-vivo="menu">
     {{ enlace('panel.resumen', 'Resumen') }}
     {{ enlace('clientes.lista', 'Clientes') }}
     {{ enlace('clientes.incidencias', 'Incidencias') }}
     {{ enlace('clientes.citas', 'Citas') }}
+    {% if g.usuario.rol in ('recepcion', 'responsable') %}{{ enlace('panel.revision', 'Por revisar', por_revisar) }}{% endif %}
     {% if g.usuario.rol == 'responsable' %}
     <p class="grupo">Control de la IA</p>
     {{ enlace('panel.autorizaciones', 'Autorizaciones', pendientes) }}
+    {{ enlace('panel.compras', 'Compras') }}
     {{ enlace('panel.agentes', 'Agentes') }}
     {{ enlace('panel.consumo', 'Consumo') }}
     {{ enlace('panel.registro', 'Registro') }}

@@ -4,6 +4,7 @@ from datetime import date, datetime
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
+from . import riesgo
 from .bd import anotar, transaccion
 from .pasarela import MADRID, Rechazo, huecos, reservar
 from .sesion import con_sesion
@@ -24,6 +25,16 @@ def validar(f):
         errores["telefono"] = "Entre 9 y 16 cifras; puede empezar por +."
     if datos["estado"] not in ESTADOS:
         errores["estado"] = "Elige un estado de la lista."
+    datos["sector"] = f.get("sector", "").strip()
+    if datos["sector"] not in riesgo.SECTORES:
+        errores["sector"] = "Elige un sector de la lista."
+    try:
+        datos["cliente_desde"] = date.fromisoformat(f.get("cliente_desde", "").strip() or date.today().isoformat())
+        if not date(1990, 1, 1) <= datos["cliente_desde"] <= date.today():
+            raise ValueError
+    except ValueError:
+        datos["cliente_desde"] = None
+        errores["cliente_desde"] = "Una fecha entre 1990 y hoy."
     return datos, errores
 
 
@@ -66,8 +77,10 @@ def nuevo():
                 otro = None if request.form.get("repetido") else repetido(con, datos)
                 if not otro:
                     ident = con.execute(
-                        "INSERT INTO clientes (nombre, correo, telefono, estado, propietario_id) "
-                        "VALUES (%(nombre)s, %(correo)s, %(telefono)s, %(estado)s, usuario_actual()) RETURNING id",
+                        "INSERT INTO clientes (nombre, correo, telefono, estado, sector, cliente_desde, "
+                        "propietario_id) VALUES (%(nombre)s, %(correo)s, %(telefono)s, %(estado)s, %(sector)s, "
+                        "%(cliente_desde)s, "
+                        "usuario_actual()) RETURNING id",
                         datos).fetchone()["id"]
                     anotar(con, f"usuario:{g.usuario['nombre']}", "alta de cliente", "permitida",
                            datos={"cliente": ident})
@@ -75,7 +88,8 @@ def nuevo():
                 flash("Cliente creado.", "bien")
                 return redirect(url_for("clientes.ficha", ident=ident))
     codigo = 422 if errores else 409 if otro else 200
-    return render_template("cliente_form.html", c=datos, errores=errores, estados=ESTADOS, otro=otro), codigo
+    return render_template("cliente_form.html", c=datos, errores=errores, estados=ESTADOS, otro=otro,
+                           sectores=riesgo.SECTORES), codigo
 
 
 @bp.route("/clientes/<int:ident>/editar", methods=["GET", "POST"])
@@ -88,13 +102,15 @@ def editar(ident):
             datos, errores = validar(request.form)
             if not errores:
                 con.execute("UPDATE clientes SET nombre = %(nombre)s, correo = %(correo)s, telefono = %(telefono)s, "
-                            "estado = %(estado)s, modificado = now() WHERE id = %(id)s", {**datos, "id": ident})
+                            "estado = %(estado)s, sector = %(sector)s, cliente_desde = %(cliente_desde)s, "
+                            "modificado = now() WHERE id = %(id)s", {**datos, "id": ident})
                 anotar(con, f"usuario:{g.usuario['nombre']}", "edición de cliente", "permitida",
                        datos={"cliente": ident})
                 flash("Cambios guardados.", "bien")
                 return redirect(url_for("clientes.ficha", ident=ident))
             c = {**c, **datos}
-    return render_template("cliente_form.html", c=c, errores=errores, estados=ESTADOS), 422 if errores else 200
+    html = render_template("cliente_form.html", c=c, errores=errores, estados=ESTADOS, sectores=riesgo.SECTORES)
+    return html, 422 if errores else 200
 
 
 @bp.post("/clientes/<int:ident>/borrar")
@@ -120,7 +136,12 @@ def ficha(ident):
                             "ORDER BY id DESC", (ident,)).fetchall()
         citas = con.execute("SELECT inicio, motivo, estado FROM citas WHERE cliente_id = %s ORDER BY inicio DESC",
                             (ident,)).fetchall()
-    return render_template("cliente.html", c=c, notas=notas, casos=casos, citas=citas)
+        mensajes = con.execute("SELECT tipo, asunto, cuerpo, aprobado FROM mensajes WHERE cliente_id = %s "
+                               "ORDER BY id DESC", (ident,)).fetchall()
+        entrada = riesgo.datos(con, c)
+    # Fuera de la transacción: si el servicio tarda, no retiene la conexión con la base de datos
+    return render_template("cliente.html", c=c, notas=notas, casos=casos, citas=citas, mensajes=mensajes,
+                           sector=riesgo.SECTORES[c["sector"]], riesgo=riesgo.consultar(entrada))
 
 
 @bp.post("/clientes/<int:ident>/notas")

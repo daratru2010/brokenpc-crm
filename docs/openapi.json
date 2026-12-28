@@ -1,0 +1,739 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Pasarela del CRM de BrokenPC Solutions",
+    "version": "1.0.0",
+    "description": "Única entrada de los agentes. Empresa y datos ficticios."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8090"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "agente": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "security": [
+    {
+      "agente": []
+    }
+  ],
+  "paths": {
+    "/api/acciones": {
+      "post": {
+        "summary": "Ejecuta una acción o la deja pendiente de aprobación",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "title": "consultar_disponibilidad",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "consultar_disponibilidad"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "dia": {
+                            "format": "date",
+                            "title": "Dia",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "dia"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "crear_cita",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "crear_cita"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "telefono": {
+                            "pattern": "^\\+?[0-9 ]{9,16}$",
+                            "title": "Telefono",
+                            "type": "string"
+                          },
+                          "inicio": {
+                            "format": "date-time",
+                            "title": "Inicio",
+                            "type": "string"
+                          },
+                          "motivo": {
+                            "maxLength": 160,
+                            "minLength": 3,
+                            "pattern": "^[^\\x00-\\x1f]+$",
+                            "title": "Motivo",
+                            "type": "string"
+                          },
+                          "confirmada": {
+                            "const": true,
+                            "title": "Confirmada",
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "telefono",
+                          "inicio",
+                          "motivo",
+                          "confirmada"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "crear_incidencia",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "crear_incidencia"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "telefono": {
+                            "pattern": "^\\+?[0-9 ]{9,16}$",
+                            "title": "Telefono",
+                            "type": "string"
+                          },
+                          "titulo": {
+                            "maxLength": 160,
+                            "minLength": 3,
+                            "pattern": "^[^\\x00-\\x1f]+$",
+                            "title": "Titulo",
+                            "type": "string"
+                          },
+                          "descripcion": {
+                            "default": "",
+                            "maxLength": 2000,
+                            "pattern": "^[^\\x00]*$",
+                            "title": "Descripcion",
+                            "type": "string"
+                          },
+                          "prioridad": {
+                            "default": "media",
+                            "enum": [
+                              "baja",
+                              "media",
+                              "alta"
+                            ],
+                            "title": "Prioridad",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "telefono",
+                          "titulo"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "consultar_incidencia",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "consultar_incidencia"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "caso": {
+                            "pattern": "^INC-[0-9]{4,8}$",
+                            "title": "Caso",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "caso"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "registrar_consumo",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "registrar_consumo"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "modelo": {
+                            "maxLength": 160,
+                            "minLength": 3,
+                            "pattern": "^[^\\x00-\\x1f]+$",
+                            "title": "Modelo",
+                            "type": "string"
+                          },
+                          "tokens_entrada": {
+                            "maximum": 10000000,
+                            "minimum": 0,
+                            "title": "Tokens Entrada",
+                            "type": "integer"
+                          },
+                          "tokens_salida": {
+                            "maximum": 10000000,
+                            "minimum": 0,
+                            "title": "Tokens Salida",
+                            "type": "integer"
+                          },
+                          "latencia_ms": {
+                            "maximum": 3600000,
+                            "minimum": 0,
+                            "title": "Latencia Ms",
+                            "type": "integer"
+                          },
+                          "medido": {
+                            "title": "Medido",
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "modelo",
+                          "tokens_entrada",
+                          "tokens_salida",
+                          "latencia_ms",
+                          "medido"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "buscar_cliente",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "buscar_cliente"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "nombre": {
+                            "maxLength": 160,
+                            "minLength": 3,
+                            "pattern": "^[^\\x00-\\x1f]+$",
+                            "title": "Nombre",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "nombre"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "crear_lead",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "crear_lead"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "nombre": {
+                            "maxLength": 160,
+                            "minLength": 3,
+                            "pattern": "^[^\\x00-\\x1f]+$",
+                            "title": "Nombre",
+                            "type": "string"
+                          },
+                          "correo": {
+                            "maxLength": 120,
+                            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+                            "title": "Correo",
+                            "type": "string"
+                          },
+                          "telefono": {
+                            "anyOf": [
+                              {
+                                "pattern": "^\\+?[0-9 ]{9,16}$",
+                                "type": "string"
+                              },
+                              {
+                                "const": "",
+                                "type": "string"
+                              }
+                            ],
+                            "default": "",
+                            "title": "Telefono"
+                          },
+                          "mensaje": {
+                            "default": "",
+                            "maxLength": 2000,
+                            "pattern": "^[^\\x00]*$",
+                            "title": "Mensaje",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "nombre",
+                          "correo"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "dejar_en_revision",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "dejar_en_revision"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "resultado": {
+                            "enum": [
+                              "incompleta",
+                              "rechazada"
+                            ],
+                            "title": "Resultado",
+                            "type": "string"
+                          },
+                          "motivo": {
+                            "maxLength": 160,
+                            "minLength": 3,
+                            "pattern": "^[^\\x00-\\x1f]+$",
+                            "title": "Motivo",
+                            "type": "string"
+                          },
+                          "texto": {
+                            "maxLength": 2000,
+                            "minLength": 1,
+                            "pattern": "^[^\\x00]*$",
+                            "title": "Texto",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "resultado",
+                          "motivo",
+                          "texto"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "consultar_potenciales",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "consultar_potenciales"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {},
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "proponer_mensaje",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "proponer_mensaje"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cliente_id": {
+                            "maximum": 2147483647,
+                            "minimum": 1,
+                            "title": "Cliente Id",
+                            "type": "integer"
+                          },
+                          "tipo": {
+                            "enum": [
+                              "propuesta",
+                              "seguimiento"
+                            ],
+                            "title": "Tipo",
+                            "type": "string"
+                          },
+                          "asunto": {
+                            "maxLength": 160,
+                            "minLength": 3,
+                            "pattern": "^[^\\x00-\\x1f]+$",
+                            "title": "Asunto",
+                            "type": "string"
+                          },
+                          "cuerpo": {
+                            "maxLength": 2000,
+                            "minLength": 20,
+                            "pattern": "^[^\\x00]*$",
+                            "title": "Cuerpo",
+                            "type": "string"
+                          },
+                          "puntos": {
+                            "maximum": 100,
+                            "minimum": 0,
+                            "title": "Puntos",
+                            "type": "integer"
+                          },
+                          "motivos": {
+                            "maxLength": 160,
+                            "minLength": 3,
+                            "pattern": "^[^\\x00-\\x1f]+$",
+                            "title": "Motivos",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "cliente_id",
+                          "tipo",
+                          "asunto",
+                          "cuerpo",
+                          "puntos",
+                          "motivos"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "buscar_productos",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "buscar_productos"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "texto": {
+                            "maxLength": 160,
+                            "minLength": 3,
+                            "pattern": "^[^\\x00-\\x1f]+$",
+                            "title": "Texto",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "texto"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "proponer_pedido",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "proponer_pedido"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "referencia": {
+                            "pattern": "^[A-Z]{3}-[A-Z0-9]{2,12}$",
+                            "title": "Referencia",
+                            "type": "string"
+                          },
+                          "unidades": {
+                            "maximum": 1000,
+                            "minimum": 1,
+                            "title": "Unidades",
+                            "type": "integer"
+                          },
+                          "precio_unitario": {
+                            "anyOf": [
+                              {
+                                "exclusiveMinimum": 0.0,
+                                "maximum": 100000.0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ],
+                            "title": "Precio Unitario"
+                          },
+                          "motivo": {
+                            "maxLength": 160,
+                            "minLength": 3,
+                            "pattern": "^[^\\x00-\\x1f]+$",
+                            "title": "Motivo",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "referencia",
+                          "unidades",
+                          "precio_unitario",
+                          "motivo"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "proponer_reparacion",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "proponer_reparacion"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "caso": {
+                            "pattern": "^INC-[0-9]{4,8}$",
+                            "title": "Caso",
+                            "type": "string"
+                          },
+                          "averia": {
+                            "maxLength": 160,
+                            "minLength": 3,
+                            "pattern": "^[^\\x00-\\x1f]+$",
+                            "title": "Averia",
+                            "type": "string"
+                          },
+                          "plan": {
+                            "maxLength": 2000,
+                            "pattern": "^[^\\x00]*$",
+                            "title": "Plan",
+                            "type": "string"
+                          },
+                          "ensayo_superado": {
+                            "const": true,
+                            "title": "Ensayo Superado",
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "caso",
+                          "averia",
+                          "plan",
+                          "ensayo_superado"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Hecho"
+          },
+          "202": {
+            "description": "Espera aprobación humana"
+          },
+          "400": {
+            "description": "Falta la acción o la clave, o hay caracteres no admitidos"
+          },
+          "401": {
+            "description": "Credencial no válida"
+          },
+          "403": {
+            "description": "El agente está revocado, no tiene ese permiso o la operación no se admite"
+          },
+          "404": {
+            "description": "El dato pedido no existe"
+          },
+          "409": {
+            "description": "Conflicto: clave repetida con otra petición, hueco ocupado o precio distinto"
+          },
+          "422": {
+            "description": "Argumentos no válidos"
+          },
+          "429": {
+            "description": "Más de 30 peticiones en un minuto"
+          },
+          "503": {
+            "description": "Parada de emergencia activada"
+          }
+        }
+      }
+    },
+    "/api/solicitudes/{id}": {
+      "get": {
+        "summary": "Estado de una solicitud propia",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Estado, motivo y resultado"
+          },
+          "401": {
+            "description": "Credencial no válida"
+          },
+          "404": {
+            "description": "No existe o es de otro agente"
+          }
+        }
+      }
+    }
+  }
+}

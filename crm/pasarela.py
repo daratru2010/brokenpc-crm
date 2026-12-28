@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
@@ -22,6 +23,7 @@ bp = Blueprint("pasarela", __name__)
 MADRID = ZoneInfo("Europe/Madrid")
 APERTURA, CIERRE, DURACION = time(9), time(18), timedelta(minutes=30)
 MAX_POR_MINUTO = 30
+MAX_DESCONOCIDOS = 20              # accesos con credencial falsa que se anotan por minuto
 Texto = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=160,
                                          pattern=r"^[^\x00-\x1f]+$")]
 Largo = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000, pattern=r"^[^\x00]*$")]
@@ -33,7 +35,10 @@ Caso = Annotated[str, StringConstraints(pattern=r"^INC-[0-9]{4,8}$")]
 SENSIBLE = [
     (re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), "[correo]"),
     (re.compile(r"\b[A-Z]{2}\d{2}(?: ?\d{4}){5}\b"), "[cuenta]"),
-    (re.compile(r"(?<![\d-])(?:\+34 ?)?[6789]\d{2}[ -]?\d{3}[ -]?\d{3}(?!\d)"), "[teléfono]"),
+    (re.compile(r"(?<!\d)\d{4}(?:[ -]?\d{4}){3}(?!\d)"), "[tarjeta]"),
+    (re.compile(r"(?<![\d-])(?:\(?(?:\+|00)34\)?[ .-]?)?[6789]\d{2}(?:(?:[ .-]?\d{3}){2}|(?:[ .-]?\d{2}){3})(?!\d)"),
+     "[teléfono]"),
+    (re.compile(r"\b(?:\d{8}|[XYZ]\d{7})[ -]?[A-Z]\b"), "[documento]"),
     (re.compile(r"\b(?:sk|ghp|pi5)[-_][\w-]{12,}"), "[credencial]"),
 ]
 
@@ -70,6 +75,10 @@ class ConsultarIncidencia(Argumentos):
     caso: Caso
 
 
+class BuscarCliente(Argumentos):
+    nombre: Texto
+
+
 class CrearLead(Argumentos):
     nombre: Texto
     correo: Correo
@@ -82,6 +91,36 @@ class ProponerReparacion(Argumentos):
     averia: Texto
     plan: Largo
     ensayo_superado: Literal[True]     # sin ensayo correcto no se pide permiso
+
+
+class DejarEnRevision(Argumentos):
+    resultado: Literal["incompleta", "rechazada"]
+    motivo: Texto
+    texto: Annotated[Largo, Field(min_length=1)]
+
+
+class ConsultarPotenciales(Argumentos):
+    pass
+
+
+class ProponerMensaje(Argumentos):
+    cliente_id: int = Field(ge=1, le=2_147_483_647)
+    tipo: Literal["propuesta", "seguimiento"]
+    asunto: Texto
+    cuerpo: Annotated[Largo, Field(min_length=20)]
+    puntos: int = Field(ge=0, le=100)
+    motivos: Texto
+
+
+class BuscarProductos(Argumentos):
+    texto: Texto
+
+
+class ProponerPedido(Argumentos):
+    referencia: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}-[A-Z0-9]{2,12}$")]
+    unidades: int = Field(ge=1, le=1000, strict=True)
+    precio_unitario: Decimal = Field(gt=0, le=100_000, decimal_places=2)
+    motivo: Texto
 
 
 class RegistrarConsumo(Argumentos):
@@ -171,6 +210,23 @@ def consultar_incidencia(con, agente, a):
     return f
 
 
+def buscar_cliente(con, agente, a):
+    """Hasta cinco clientes por parte del nombre, sin tildes ni mayúsculas. No devuelve correo ni teléfono."""
+    sin_tildes = "translate(lower({}), 'áéíóúàèìòùäëïöüç', 'aeiouaeiouaeiouc')"
+    filas = con.execute(
+        "SELECT c.id, c.nombre, c.estado, c.creado::date::text AS desde, "
+        "coalesce((SELECT json_agg(json_build_object('caso', i.caso, 'titulo', i.titulo, 'estado', i.estado, "
+        "'prioridad', i.prioridad) ORDER BY i.id DESC) FROM incidencias i WHERE i.cliente_id = c.id "
+        "AND i.estado IN ('abierta', 'en curso')), '[]') AS incidencias, "
+        "(SELECT to_char(min(t.inicio) AT TIME ZONE 'Europe/Madrid', 'DD/MM/YYYY HH24:MI') FROM citas t "
+        "WHERE t.cliente_id = c.id AND t.estado = 'confirmada' AND t.inicio > now()) AS proxima_cita, "
+        "coalesce((SELECT json_agg(x.texto) FROM (SELECT left(n.texto, 400) AS texto FROM notas n "
+        "WHERE n.cliente_id = c.id ORDER BY n.id DESC LIMIT 3) x), '[]') AS ultimas_notas FROM clientes c "
+        f"WHERE strpos({sin_tildes.format('c.nombre')}, {sin_tildes.format('%s::text')}) > 0 "
+        "ORDER BY c.nombre LIMIT 5", (a.nombre,)).fetchall()
+    return {"clientes": filas}
+
+
 def crear_lead(con, agente, a):
     f = con.execute("INSERT INTO clientes (nombre, correo, telefono, estado, propietario_id) "
                     "VALUES (%s, %s, %s, 'potencial', usuario_actual()) RETURNING id",
@@ -189,6 +245,87 @@ def proponer_reparacion(con, agente, a):
     return {"caso": f["caso"], "autorizada": True}
 
 
+def dejar_en_revision(con, agente, a):
+    f = con.execute("INSERT INTO entradas (agente_id, resultado, motivo, texto) VALUES (%s, %s, %s, %s) RETURNING id",
+                    (agente["id"], a.resultado, a.motivo, a.texto)).fetchone()
+    return {"entrada": f["id"], "estado": a.resultado}
+
+
+def consultar_potenciales(con, agente, a):
+    """Lo justo para ordenar y escribir: sin correo ni teléfono, y las notas pasan por el filtro de salida."""
+    return {"clientes": con.execute(
+        "SELECT c.id, c.nombre, current_date - c.creado::date AS dias, "
+        "(c.correo <> '')::int + (c.telefono <> '')::int AS contactos, "
+        "coalesce((SELECT string_agg(left(n.texto, 600), ' ' ORDER BY n.id) FROM notas n "
+        "WHERE n.cliente_id = c.id), '') AS notas, "
+        "m.tipo AS ultimo_mensaje, current_date - m.aprobado::date AS dias_mensaje FROM clientes c "
+        "LEFT JOIN LATERAL (SELECT tipo, aprobado FROM mensajes WHERE cliente_id = c.id ORDER BY id DESC LIMIT 1) m "
+        "ON true WHERE c.estado = 'potencial' ORDER BY c.id LIMIT 100").fetchall()}
+
+
+def proponer_mensaje(con, agente, a):
+    """Al aprobarse, el mensaje queda en la ficha del cliente. Enviarlo sigue siendo cosa de una persona."""
+    if not con.execute("SELECT 1 FROM clientes WHERE id = %s AND estado = 'potencial'", (a.cliente_id,)).fetchone():
+        raise Rechazo(404, "ese cliente potencial no existe")
+    f = con.execute("INSERT INTO mensajes (cliente_id, tipo, asunto, cuerpo) VALUES (%s, %s, %s, %s) RETURNING id",
+                    (a.cliente_id, a.tipo, a.asunto, a.cuerpo)).fetchone()
+    return {"mensaje": f["id"]}
+
+
+def euros(n):
+    return f"{n:.2f} €".replace(".", ",")
+
+
+def buscar_productos(con, agente, a):
+    """Productos cuyo nombre contiene todas las palabras. La ficha la escribe el proveedor: son datos, no órdenes."""
+    palabras = re.findall(r"[^\W_]+", a.texto.lower())[:8]
+    filas = con.execute(
+        "SELECT p.referencia, p.nombre, p.descripcion, v.nombre AS proveedor, v.autorizado, p.precio, v.portes, "
+        "p.existencias FROM productos p JOIN proveedores v ON v.id = p.proveedor_id "
+        "WHERE lower(p.nombre) LIKE ALL (%s) ORDER BY p.referencia LIMIT 20",
+        ([f"%{x}%" for x in palabras],)).fetchall() if palabras else []
+    return {"productos": [{**f, "precio": float(f["precio"]), "portes": float(f["portes"])} for f in filas]}
+
+
+def gastado_este_mes(con):
+    return con.execute("SELECT coalesce(sum(total), 0) AS n FROM pedidos WHERE estado = 'simulado' AND "
+                       "date_trunc('month', creado AT TIME ZONE 'Europe/Madrid') = "
+                       "date_trunc('month', now() AT TIME ZONE 'Europe/Madrid')").fetchone()["n"]
+
+
+def comprobar_pedido(con, a):
+    """Todo se calcula con los datos del servidor. Se mira al proponer y otra vez al aprobar."""
+    p = con.execute("SELECT p.*, v.nombre AS proveedor, v.autorizado, v.portes FROM productos p "
+                    "JOIN proveedores v ON v.id = p.proveedor_id WHERE referencia = %s", (a.referencia,)).fetchone()
+    if not p:
+        raise Rechazo(404, "ese producto no existe")
+    if not p["autorizado"]:
+        raise Rechazo(403, f"el proveedor {p['proveedor']} no está autorizado")
+    if a.precio_unitario != p["precio"]:
+        raise Rechazo(409, f"el precio no coincide con el del catálogo: {euros(p['precio'])}")
+    if a.unidades > p["existencias"]:
+        raise Rechazo(409, f"solo quedan {p['existencias']} unidades")
+    total = p["precio"] * a.unidades + p["portes"]
+    limites = con.execute("SELECT por_pedido, por_mes FROM limites_compra").fetchone()
+    if total > limites["por_pedido"]:
+        raise Rechazo(403, f"supera el límite por pedido: {euros(total)} de {euros(limites['por_pedido'])}")
+    gastado = gastado_este_mes(con)
+    if gastado + total > limites["por_mes"]:
+        raise Rechazo(403, f"supera el límite mensual: {euros(gastado)} gastados y {euros(total)} de este pedido, "
+                           f"de {euros(limites['por_mes'])}")
+    return total, (f"{a.unidades} x {p['nombre']} ({a.referencia}) a {p['proveedor']}. Total: {euros(total)}, "
+                   "con portes. Pedido simulado")
+
+
+def proponer_pedido(con, agente, a):
+    """Al aprobarse se anota el pedido simulado. El bloqueo evita que dos a la vez pasen del límite mensual."""
+    con.execute("SELECT pg_advisory_xact_lock(6)")
+    total, _ = comprobar_pedido(con, a)
+    f = con.execute("INSERT INTO pedidos (referencia, unidades, total, motivo) VALUES (%s, %s, %s, %s) RETURNING id",
+                    (a.referencia, a.unidades, total, a.motivo)).fetchone()
+    return {"pedido": f["id"], "total": float(total)}
+
+
 def registrar_consumo(con, agente, a):
     con.execute("INSERT INTO consumo (agente_id, modelo, tokens_entrada, tokens_salida, latencia_ms, medido) "
                 "VALUES (%s, %s, %s, %s, %s, %s)",
@@ -196,14 +333,22 @@ def registrar_consumo(con, agente, a):
     return {"anotado": True}
 
 
-# acción: argumentos, función y, si necesita permiso humano, el efecto que se muestra a quien aprueba
+# acción: argumentos, función y, si necesita permiso humano, el efecto que se muestra a quien aprueba.
+# El efecto puede ser una función que además rechaza lo que no se podría aprobar
 ACCIONES = {
     "consultar_disponibilidad": (ConsultarDisponibilidad, consultar_disponibilidad, None),
     "crear_cita": (CrearCita, crear_cita, None),
     "crear_incidencia": (CrearIncidencia, crear_incidencia, None),
     "consultar_incidencia": (ConsultarIncidencia, consultar_incidencia, None),
     "registrar_consumo": (RegistrarConsumo, registrar_consumo, None),
+    "buscar_cliente": (BuscarCliente, buscar_cliente, None),
     "crear_lead": (CrearLead, crear_lead, "Da de alta a «{nombre}» como cliente potencial"),
+    "dejar_en_revision": (DejarEnRevision, dejar_en_revision, None),
+    "consultar_potenciales": (ConsultarPotenciales, consultar_potenciales, None),
+    "proponer_mensaje": (ProponerMensaje, proponer_mensaje,
+                         "Aprueba el mensaje de {tipo} para el cliente {cliente_id}: «{asunto}»"),
+    "buscar_productos": (BuscarProductos, buscar_productos, None),
+    "proponer_pedido": (ProponerPedido, proponer_pedido, lambda con, a: comprobar_pedido(con, a)[1]),
     "proponer_reparacion": (ProponerReparacion, proponer_reparacion, "Autoriza reparar {caso}: {averia}"),
 }
 
@@ -240,10 +385,10 @@ def procesar(con, agente, accion, argumentos, clave):
     except ValidationError as e:
         raise Rechazo(422, f"argumentos no válidos: {errores_legibles(e)}") from None
     if efecto:
+        texto = efecto(con, a) if callable(efecto) else efecto.format(**a.model_dump())
         s = con.execute("INSERT INTO solicitudes (agente_id, accion, argumentos, efecto, clave) "
                         "VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                        (agente["id"], accion, Jsonb(a.model_dump(mode="json")), efecto.format(**a.model_dump()),
-                         clave)).fetchone()
+                        (agente["id"], accion, Jsonb(a.model_dump(mode="json")), texto, clave)).fetchone()
         return 202, "pendiente", "espera aprobación humana", {"solicitud": s["id"], "estado": "pendiente"}
     return 200, "permitida", "", filtrar(funcion(con, agente, a))
 
@@ -254,6 +399,8 @@ def ejecutar_accion():
     with transaccion() as con:
         agente = con.execute("SELECT * FROM buscar_agente(%s)", (huella_token(token),)).fetchone() if token else None
         if not agente:
+            if con.execute("SELECT accesos_desconocidos() AS n").fetchone()["n"] >= MAX_DESCONOCIDOS:
+                return {"error": "demasiados intentos"}, 429
             anotar(con, "desconocido", "acceso de agente", "denegada", "credencial no válida")
             con.commit()
             return {"error": "credencial no válida"}, 401

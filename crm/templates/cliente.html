@@ -4,7 +4,11 @@
 <dl class="ficha">
   <div><dt>Estado</dt><dd>{{ c.estado }}</dd></div><div><dt>Correo</dt><dd>{{ c.correo or 'Sin correo' }}</dd></div>
   <div><dt>Teléfono</dt><dd>{{ c.telefono or 'Sin teléfono' }}</dd></div><div><dt>Lo lleva</dt><dd>{{ c.propietario }}</dd></div>
+  <div><dt>Sector</dt><dd>{{ sector }}</dd></div><div><dt>Cliente desde</dt><dd>{{ c.cliente_desde.strftime('%d/%m/%Y') }}</dd></div>
 </dl>
+{% if riesgo %}<section class="riesgo {{ riesgo.nivel }}"><p><b>Riesgo de abandono: {{ riesgo.nivel }}, {{ riesgo.porcentaje }} %</b></p>
+<p>Días sin contacto: {{ riesgo.dias_sin_contacto }}. Notas: {{ riesgo.notas }}. Meses como cliente: {{ riesgo.antiguedad_meses }}.</p>
+<p><small>Estimación de un modelo entrenado con datos inventados (versión {{ riesgo.version }}). Sirve para saber a quién llamar antes: no decide nada.</small></p></section>{% endif %}
 <div class="columnas">
 <section><h2>Notas</h2>
 <form method="post" action="{{ url_for('clientes.anadir_nota', ident=c.id) }}">
@@ -12,6 +16,8 @@
   <label>Nota nueva <textarea name="texto" rows="3" maxlength="2000" required></textarea></label><button>Añadir nota</button>
 </form>
 <ul class="notas">{% for n in notas %}<li><small>{{ n.creada|fecha }}, {{ n.autor }}</small>{{ n.texto }}</li>{% else %}<li class="vacio">Sin notas.</li>{% endfor %}</ul>
+{% if mensajes %}<h2>Mensajes aprobados</h2><p><small>El CRM no los envía: cópialos en tu correo.</small></p>
+<ul class="notas">{% for m in mensajes %}<li><small>{{ m.aprobado|fecha }}, {{ m.tipo }}</small><b>{{ m.asunto }}</b><br>{{ m.cuerpo }}</li>{% endfor %}</ul>{% endif %}
 </section>
 <section><h2>Incidencias</h2>
 <ul class="lista">{% for i in casos %}<li><a class="mono" href="{{ url_for('clientes.incidencia', caso=i.caso) }}">{{ i.caso }}</a> {{ i.titulo }} <small>{{ i.estado }}</small></li>{% else %}<li class="vacio">Sin incidencias.</li>{% endfor %}</ul>

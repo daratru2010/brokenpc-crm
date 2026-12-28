@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% block cuerpo %}
 <h1>Resumen</h1>
-<dl class="cifras">
+<dl class="cifras" data-vivo="cifras">
   <div><dt>Incidencias sin cerrar</dt><dd>{{ n.abiertas }}</dd></div>
   <div><dt>Citas de hoy</dt><dd>{{ n.citas_hoy }}</dd></div>
   <div><dt>Clientes que ves</dt><dd>{{ n.clientes }}</dd></div>
@@ -10,14 +10,20 @@
   <div><dt>Agentes activos</dt><dd>{{ 0 if parada else n.agentes }}</dd></div>
   {% endif %}
 </dl>
+{% if g.usuario.rol == 'responsable' %}
+<h2>Acaba de llegar</h2>
+<div data-vivo="nuevo" aria-live="polite">{% if nuevo %}<ul class="llegadas">
+{% for f in nuevo %}<li data-id="{{ f.id }}"><span class="num">{{ f.momento|fecha('%H:%M:%S') }}</span><b>{{ f.tipo }}</b><span>{% if f.cuando %}<a href="{{ url_for('clientes.citas', dia=f.cuando.date()) }}">{{ f.cuando.strftime('%d/%m a las %H:%M') }}</a>. {{ f.datos.motivo }}{% elif f.accion == 'crear_lead' %}{{ f.datos.nombre }}. {{ f.datos.mensaje or '' }}{% elif f.caso %}<a href="{{ url_for('clientes.incidencia', caso=f.caso) }}">{{ f.caso }}</a>. {{ f.datos.titulo }}{% else %}{{ f.datos.motivo or 'Sin más datos' }}{% endif %}{% if f.estado == 'pendiente' %} <a class="falta" href="{{ url_for('panel.autorizaciones') }}">Por autorizar</a>{% elif f.estado %} <b>{{ f.estado|capitalize }}</b>{% endif %}</span><small>{{ f.agente }}</small></li>{% endfor %}
+</ul>{% else %}<p class="vacio">Nada en las últimas 24 horas. Lo que pidan los clientes por la web o por teléfono sale aquí solo.</p>{% endif %}</div>
+{% endif %}
 <h2>Incidencias por prioridad</h2>
-{% if casos %}<div class="tabla"><table>
+<div data-vivo="casos">{% if casos %}<div class="tabla"><table>
 <tr><th>Caso</th><th>Cliente</th><th>Problema</th><th>Prioridad</th><th>Estado</th></tr>
 {% for i in casos %}<tr><td><a class="mono" href="{{ url_for('clientes.incidencia', caso=i.caso) }}">{{ i.caso }}</a></td><td>{{ i.cliente }}</td><td>{{ i.titulo }}</td><td><span class="p-{{ i.prioridad }}">{{ i.prioridad }}</span></td><td>{{ i.estado }}</td></tr>{% endfor %}
-</table></div>{% else %}<p class="vacio">No hay incidencias sin cerrar.</p>{% endif %}
+</table></div>{% else %}<p class="vacio">No hay incidencias sin cerrar.</p>{% endif %}</div>
 <h2>Próximas citas</h2>
-{% if citas %}<div class="tabla"><table>
+<div data-vivo="citas">{% if citas %}<div class="tabla"><table>
 <tr><th>Cuándo</th><th>Cliente</th><th>Motivo</th></tr>
 {% for c in citas %}<tr><td class="num">{{ c.inicio|fecha }}</td><td>{{ c.cliente }}</td><td>{{ c.motivo }}</td></tr>{% endfor %}
-</table></div>{% else %}<p class="vacio">No hay citas próximas.</p>{% endif %}
+</table></div>{% else %}<p class="vacio">No hay citas próximas.</p>{% endif %}</div>
 {% endblock %}

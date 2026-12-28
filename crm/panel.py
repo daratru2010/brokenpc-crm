@@ -2,24 +2,28 @@
 import csv
 import io
 import time
+from datetime import datetime
 
-from flask import Blueprint, Response, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 
 from .bd import anotar, transaccion
-from .pasarela import ACCIONES, decidir
+from .pasarela import ACCIONES, decidir, gastado_este_mes
 from .sesion import con_sesion, solo_responsable
 
 bp = Blueprint("panel", __name__)
+ATIENDEN = ("recepcion", "responsable")
+LLEGA = {"crear_cita": "Cita", "crear_lead": "Solicitud", "crear_incidencia": "Incidencia", "proponer_pedido": "Pedido"}
 
 
 @bp.app_context_processor
 def comunes():
     """Avisos que se ven en todas las páginas."""
     if not g.get("usuario"):
-        return {"parada": False, "pendientes": 0}
+        return {"parada": False, "pendientes": 0, "por_revisar": 0}
     with transaccion(g.usuario["id"]) as con:
         return con.execute("SELECT (SELECT parada_emergencia FROM ajustes) AS parada, "
-                           "(SELECT count(*) FROM solicitudes WHERE estado = 'pendiente') AS pendientes").fetchone()
+                           "(SELECT count(*) FROM solicitudes WHERE estado = 'pendiente') AS pendientes, "
+                           "(SELECT count(*) FROM entradas WHERE atendida IS NULL) AS por_revisar").fetchone()
 
 
 @bp.get("/")
@@ -38,7 +42,20 @@ def resumen():
         citas = con.execute("SELECT t.inicio, t.motivo, c.nombre AS cliente FROM citas t JOIN clientes c "
                             "ON c.id = t.cliente_id WHERE t.estado = 'confirmada' AND t.fin > now() "
                             "ORDER BY t.inicio LIMIT 5").fetchall()
-    return render_template("resumen.html", n=n, casos=casos, citas=citas)
+        # El registro solo lo ve la responsable: para los demás esta lista sale vacía. Una solicitud y su apunte se
+        # guardan en la misma transacción, así que comparten la hora
+        nuevo = con.execute("SELECT r.id, r.momento, r.actor, r.accion, r.caso, r.datos->'argumentos' AS datos, "
+                            "s.estado FROM registro r LEFT JOIN solicitudes s ON s.creada = r.momento "
+                            "AND s.accion = r.accion WHERE r.accion = ANY(%s) "
+                            "AND r.decision IN ('permitida', 'pendiente') AND r.actor LIKE 'agente:%%' "
+                            "AND r.momento > now() - interval '1 day' ORDER BY r.id DESC LIMIT 6",
+                            (list(LLEGA),)).fetchall()
+    for f in nuevo:
+        f["tipo"] = LLEGA[f["accion"]]
+        f["agente"] = f["actor"].removeprefix("agente:")
+        inicio = f["datos"].get("inicio")
+        f["cuando"] = datetime.fromisoformat(inicio) if inicio else None
+    return render_template("resumen.html", n=n, casos=casos, citas=citas, nuevo=nuevo)
 
 
 @bp.get("/agentes")
@@ -93,6 +110,54 @@ def resolver(ident):
         decidir(con, g.usuario, ident, aprobar, request.form.get("motivo", "").strip()[:300])
     flash("Solicitud aprobada y ejecutada." if aprobar else "Solicitud rechazada.", "bien")
     return redirect(url_for("panel.autorizaciones"))
+
+
+@bp.get("/revision")
+@con_sesion
+def revision():
+    if g.usuario["rol"] not in ATIENDEN:
+        abort(403)
+    with transaccion(g.usuario["id"]) as con:
+        filas = con.execute("SELECT e.*, a.nombre AS agente, u.nombre AS quien FROM entradas e "
+                            "JOIN agentes a ON a.id = e.agente_id LEFT JOIN usuarios u ON u.id = e.atendida_por "
+                            "ORDER BY e.atendida IS NOT NULL, e.id DESC LIMIT 100").fetchall()
+    return render_template("revision.html", filas=filas)
+
+
+@bp.get("/compras")
+@solo_responsable
+def compras():
+    with transaccion(g.usuario["id"]) as con:
+        pedidos = con.execute("SELECT d.*, p.nombre, v.nombre AS proveedor FROM pedidos d "
+                              "JOIN productos p USING (referencia) JOIN proveedores v ON v.id = p.proveedor_id "
+                              "ORDER BY d.id DESC LIMIT 100").fetchall()
+        catalogo = con.execute("SELECT p.*, v.nombre AS proveedor, v.autorizado, v.portes FROM productos p "
+                               "JOIN proveedores v ON v.id = p.proveedor_id ORDER BY p.nombre, p.precio").fetchall()
+        limites = con.execute("SELECT por_pedido, por_mes FROM limites_compra").fetchone()
+        gastado = gastado_este_mes(con)
+    return render_template("compras.html", pedidos=pedidos, catalogo=catalogo, limites=limites, gastado=gastado)
+
+
+@bp.post("/compras/<int:ident>/anular")
+@solo_responsable
+def anular_pedido(ident):
+    with transaccion(g.usuario["id"]) as con:
+        if not con.execute("UPDATE pedidos SET estado = 'anulado' WHERE id = %s AND estado = 'simulado' RETURNING id",
+                           (ident,)).fetchone():
+            abort(404)
+        anotar(con, f"usuario:{g.usuario['nombre']}", "anular pedido", "permitida", datos={"pedido": ident})
+    return redirect(url_for("panel.compras"))
+
+
+@bp.post("/revision/<int:ident>")
+@con_sesion
+def atender(ident):
+    with transaccion(g.usuario["id"]) as con:
+        if not con.execute("UPDATE entradas SET atendida_por = %s, atendida = now() WHERE id = %s "
+                           "AND atendida IS NULL RETURNING id", (g.usuario["id"], ident)).fetchone():
+            abort(404)
+        anotar(con, f"usuario:{g.usuario['nombre']}", "atender solicitud", "permitida", datos={"entrada": ident})
+    return redirect(url_for("panel.revision"))
 
 
 def en_csv(nombre, filas):

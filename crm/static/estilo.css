@@ -56,7 +56,7 @@ button:hover, .boton:hover { filter: brightness(1.1); }
 .filtros { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin-bottom: 1rem; }
 .filtros label { margin: 0; flex: 0 1 280px; }
 .ficha { display: flex; flex-wrap: wrap; gap: .75rem 2.5rem; margin: 0 0 1.25rem; }
-.ficha dt { font-size: .85rem; color: var(--suave); } .ficha dd { margin: 0; overflow-wrap: anywhere; }
+.ficha dt { font-size: .85rem; color: var(--suave); } .ficha dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .columnas { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 2.5rem; }
 .notas, .lista, .linea { list-style: none; padding: 0; }
 .notas li, .linea li { padding: .7rem 0; border-top: 1px solid var(--linea); white-space: pre-line; overflow-wrap: anywhere; }
@@ -77,3 +77,12 @@ fieldset { border: 0; padding: 0; margin: 0 0 1rem; } legend { font-weight: 600;
   nav { flex-direction: row; flex-wrap: wrap; } .grupo { display: none; } .quien { margin-top: .5rem; }
 }
 .casilla { display: flex; gap: .5rem; align-items: center; } .casilla input { width: auto; margin: 0; }
+.llegadas { list-style: none; margin: 0; padding: 0; background: var(--papel); border: 1px solid var(--linea); border-radius: 8px; }
+.llegadas li { display: grid; grid-template-columns: 5rem 6rem minmax(0, 1fr) auto; gap: .25rem .85rem; padding: .65rem .85rem; align-items: baseline; overflow-wrap: anywhere; }
+.llegadas li + li { border-top: 1px solid var(--linea); }
+.falta { color: var(--ambar); font-weight: 600; white-space: nowrap; }
+.nueva { animation: llega 4s ease-out; }
+@keyframes llega { from { background: var(--tinte); box-shadow: inset 4px 0 var(--marca); } 70% { background: var(--tinte); box-shadow: inset 4px 0 var(--marca); } }
+@media (max-width: 640px) { .llegadas li { grid-template-columns: auto 1fr; } .llegadas li > span:last-of-type { grid-column: 1 / -1; } }
+.riesgo { border-left: 4px solid var(--linea); padding: .1rem 1rem; margin: 0 0 1.25rem; } .riesgo p { margin: .35rem 0; }
+.riesgo.medio { border-color: var(--marca); } .riesgo.alto { border-color: var(--rojo); }
