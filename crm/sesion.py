@@ -1,14 +1,14 @@
 """Entrada, salida y permisos de los usuarios."""
 from functools import wraps
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from . import factor
 from .bd import anotar, transaccion
 
 bp = Blueprint("sesion", __name__)
 SENUELO = generate_password_hash("sin-cuenta")     # iguala el tiempo si el correo no existe
-MAX_FALLOS = 5
 
 
 @bp.before_app_request
@@ -19,6 +19,18 @@ def cargar_usuario():
         with transaccion(ident) as con:
             g.usuario = con.execute("SELECT id, nombre, rol FROM usuarios WHERE id = %s AND activo AND sesion = %s",
                                     (ident, session.get("version"))).fetchone()
+        # Si el segundo factor pasa a ser obligatorio, las sesiones abiertas sin él dejan de valer
+        if g.usuario and current_app.config["DOBLE_FACTOR"] and not factor.activo(ident):
+            g.usuario = None
+
+
+def abrir(ident):
+    """Sesión completa: ya se ha comprobado todo lo que hacía falta."""
+    session.clear()
+    with transaccion(ident) as con:
+        version = con.execute("SELECT sesion FROM usuarios WHERE id = %s", (ident,)).fetchone()["sesion"]
+    session.update(usuario=ident, version=version)
+    session.permanent = True
 
 
 def con_sesion(vista):
@@ -40,27 +52,27 @@ def solo_responsable(vista):
     return envoltura
 
 
+def comprobar_clave(correo, clave, accion="entrar"):
+    """Código HTTP del intento y la cuenta, si es correcto. Se anota siempre."""
+    with transaccion() as con:
+        if factor.bloqueado(con, correo):
+            return 429, None
+        cuenta = con.execute("SELECT * FROM buscar_acceso(%s)", (correo,)).fetchone()
+        valida = check_password_hash(cuenta["clave_hash"] if cuenta else SENUELO, clave) and cuenta is not None
+        anotar(con, f"acceso:{correo}", accion, "permitida" if valida else "denegada")
+    return (200, cuenta) if valida else (401, None)
+
+
 @bp.route("/entrar", methods=["GET", "POST"])
 def entrar():
     if request.method == "POST":
         correo = request.form.get("correo", "").strip().lower()[:120]
-        with transaccion() as con:
-            fallos = con.execute("SELECT fallos_recientes(%s) AS n", (correo,)).fetchone()["n"]
-            if fallos >= MAX_FALLOS:
-                flash("Demasiados intentos. Espera cinco minutos.", "error")
-                return render_template("entrar.html"), 429
-            cuenta = con.execute("SELECT * FROM buscar_acceso(%s)", (correo,)).fetchone()
-            valida = check_password_hash(cuenta["clave_hash"] if cuenta else SENUELO, request.form.get("clave", ""))
-            anotar(con, f"acceso:{correo}", "entrar", "permitida" if cuenta and valida else "denegada")
-        if cuenta and valida:
-            session.clear()
-            with transaccion(cuenta["id"]) as con:
-                version = con.execute("SELECT sesion FROM usuarios WHERE id = %s", (cuenta["id"],)).fetchone()["sesion"]
-            session.update(usuario=cuenta["id"], version=version)
-            session.permanent = True
-            return redirect(url_for("panel.resumen"))
-        flash("Correo o contraseña incorrectos.", "error")
-        return render_template("entrar.html"), 401
+        estado, cuenta = comprobar_clave(correo, request.form.get("clave", ""))
+        if cuenta:
+            return factor.despues_de_la_clave(cuenta["id"])
+        flash("Demasiados intentos. Espera cinco minutos." if estado == 429 else "Correo o contraseña incorrectos.",
+              "error")
+        return render_template("entrar.html"), estado
     return redirect(url_for("panel.resumen")) if g.usuario else render_template("entrar.html")
 
 

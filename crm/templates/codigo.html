@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% block titulo %}Código{% endblock %}
+{% block cuerpo %}
+<form method="post" class="tarjeta entrar">
+  <p class="marca">BrokenPC <span>Solutions</span></p>
+  <h1>Escribe el código</h1>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Las seis cifras de tu aplicación <input name="codigo" autocomplete="one-time-code" required autofocus></label>
+  <button>Entrar</button>
+  <p>¿Sin el móvil? Escribe uno de tus códigos de recuperación.</p>
+</form>
+{% endblock %}
