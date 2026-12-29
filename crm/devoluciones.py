@@ -9,21 +9,26 @@ from .sesion import solo_responsable
 bp = Blueprint("devoluciones", __name__)
 DECISIONES = {"aceptar": "aceptada", "rechazar": "rechazada"}
 PLAZO_DIAS = 14
+POR_PAGINA = 25
 NUMERO = r"[0-9]{1,9}"             # cabe en un integer de PostgreSQL
 
 
 @bp.get("/devoluciones")
 @solo_responsable
 def lista():
+    """Primero las pendientes. Se piden una fila más para saber si hay otra página."""
+    pagina = min(max(request.args.get("pagina", 1, type=int), 1), 10_000)
     with transaccion(g.usuario["id"]) as con:
         filas = con.execute("SELECT d.*, p.nombre, round(o.total * d.unidades / o.unidades, 2) AS importe "
                             "FROM devoluciones d JOIN pedidos o ON o.id = d.pedido_id "
                             "JOIN productos p USING (referencia) "
-                            "ORDER BY d.estado <> 'pedida', d.id DESC LIMIT 100").fetchall()
+                            "ORDER BY d.estado <> 'pedida', d.id DESC LIMIT %s OFFSET %s",
+                            (POR_PAGINA + 1, (pagina - 1) * POR_PAGINA)).fetchall()
         pedidos = con.execute("SELECT o.id, o.unidades, p.nombre FROM pedidos o JOIN productos p USING (referencia) "
                               "WHERE o.estado = 'simulado' AND o.creado >= now() - make_interval(days => %s) "
                               "ORDER BY o.id DESC", (PLAZO_DIAS,)).fetchall()
-    return render_template("devoluciones.html", filas=filas, pedidos=pedidos)
+    return render_template("devoluciones.html", filas=filas[:POR_PAGINA], pedidos=pedidos, pagina=pagina,
+                           hay_mas=len(filas) > POR_PAGINA)
 
 
 @bp.post("/devoluciones")
@@ -71,7 +76,7 @@ def resolver(ident):
                         "RETURNING pedido_id", (estado, ident)).fetchone()
         if not d:
             abort(404)
-        anotar(con, f"usuario:{g.usuario['nombre']}", "resolver devolución", "permitida",
-               datos={"pedido": d["pedido_id"]})
+        anotar(con, f"usuario:{g.usuario['nombre']}", "resolver devolución", "permitida", estado,
+               datos={"pedido": d["pedido_id"], "devolucion": ident, "resultado": estado})
     flash(f"Devolución {estado}.", "bien")
     return redirect(url_for("devoluciones.lista"))

@@ -246,3 +246,76 @@ def test_sin_usuario_la_base_no_muestra_ninguna_devolucion(dueno):
     devolucion(dueno, pedido(dueno))
     with psycopg.connect(os.environ["BD_APP"]) as con:
         assert con.execute("SELECT count(*) FROM devoluciones").fetchone()[0] == 0
+
+
+# Cambios pedidos en la revisión humana
+
+def test_sin_sesion_se_va_a_entrar_como_en_el_resto_del_crm(app):
+    r = app.test_client().get("/devoluciones")
+    assert r.status_code == 302 and r.location.startswith("/entrar")
+
+
+def test_los_espacios_de_los_lados_se_quitan_y_no_cuentan(dueno, entrar):
+    lucia, id_pedido = entrar("lucia"), pedido(dueno)
+    crear(lucia, id_pedido, motivo="   abc   ")
+    assert filas(dueno) == []
+    crear(lucia, id_pedido, motivo="   Llegó roto   ")
+    assert dueno.execute("SELECT motivo FROM devoluciones").fetchone()[0] == "Llegó roto"
+
+
+def test_si_otra_devolucion_se_cuela_en_medio_no_se_pasa_de_unidades(dueno, entrar):
+    """Cruce forzado: otra conexión tiene el pedido bloqueado y ya ha metido 3 de 4 unidades sin confirmar."""
+    id_pedido, lucia = pedido(dueno, unidades=4), entrar("lucia")
+    respuestas = []
+    hilo = threading.Thread(target=lambda: respuestas.append(crear(lucia, id_pedido, unidades=3)))
+    with psycopg.connect(os.environ["BD_DUENO"]) as otra:
+        otra.execute("SELECT id FROM pedidos WHERE id = %s FOR UPDATE", (id_pedido,))
+        otra.execute("INSERT INTO devoluciones (pedido_id, unidades, motivo) VALUES (%s, 3, 'Se coló antes')",
+                     (id_pedido,))
+        hilo.start()
+        hilo.join(timeout=1.5)
+        assert hilo.is_alive(), "la petición tenía que esperar al bloqueo del pedido"
+    hilo.join(timeout=15)
+    assert len(respuestas) == 1 and [u for _, u, _ in filas(dueno)] == [3]
+
+
+def test_el_redondeo_sube_cuando_toca(dueno, entrar):
+    devolucion(dueno, pedido(dueno, unidades=3, total=20.00), unidades=1)
+    assert "6,67 €" in entrar("lucia").get("/devoluciones").text
+
+
+def test_la_base_no_las_ensena_a_quien_no_es_responsable(dueno):
+    devolucion(dueno, pedido(dueno))
+    ver = {}
+    for rol in ("responsable", "tecnico"):
+        quien = dueno.execute("SELECT id FROM usuarios WHERE rol = %s ORDER BY id LIMIT 1", (rol,)).fetchone()[0]
+        with psycopg.connect(os.environ["BD_APP"]) as con:
+            con.execute("SELECT set_config('app.usuario', %s, true)", (str(quien),))
+            ver[rol] = con.execute("SELECT count(*) FROM devoluciones").fetchone()[0]
+    assert ver == {"responsable": 1, "tecnico": 0}
+
+
+def test_el_apunte_lleva_el_pedido_y_no_la_devolucion(dueno, entrar):
+    pedido(dueno), pedido(dueno)
+    id_pedido = pedido(dueno)
+    id_dev = devolucion(dueno, id_pedido)
+    assert id_dev != id_pedido
+    entrar("lucia").enviar(f"/devoluciones/{id_dev}", decision="rechazar")
+    motivo, datos = dueno.execute("SELECT motivo, datos FROM registro WHERE accion = 'resolver devolución'").fetchone()
+    assert motivo == "rechazada"
+    assert datos == {"pedido": id_pedido, "devolucion": id_dev, "resultado": "rechazada"}
+
+
+def test_paginas_de_25_con_las_pendientes_primero(dueno, entrar):
+    id_pedido = pedido(dueno, unidades=50)
+    dueno.execute("INSERT INTO devoluciones (pedido_id, unidades, motivo) VALUES (%s, 1, 'La pendiente antigua')",
+                  (id_pedido,))
+    dueno.execute("INSERT INTO devoluciones (pedido_id, unidades, motivo, estado, resuelta) "
+                  "SELECT %s, 1, 'Cerrada número ' || n, 'aceptada', now() FROM generate_series(1, 29) n", (id_pedido,))
+    lucia = entrar("lucia")
+    primera, segunda = lucia.get("/devoluciones").text, lucia.get("/devoluciones?pagina=2").text
+    assert "La pendiente antigua" in primera and primera.count("Cerrada número") == 24
+    assert "Siguientes" in primera and "Anteriores" not in primera
+    assert segunda.count("Cerrada número") == 5 and "Siguientes" not in segunda
+    for rara in ("0", "-3", "x", "99999999999999999999"):
+        assert lucia.get(f"/devoluciones?pagina={rara}").status_code == 200

@@ -12,7 +12,8 @@
     <button class="plano" name="decision" value="rechazar">Rechazar</button>
   </form>{% endif %}</td>
 <td class="num">{{ euros(d.importe) }}</td></tr>{% endfor %}</table></div>
-{% else %}<p class="vacio">Todavía no hay devoluciones.</p>{% endif %}
+{% else %}<p class="vacio">{{ 'No hay más devoluciones.' if pagina > 1 else 'Todavía no hay devoluciones.' }}</p>{% endif %}
+{% if pagina > 1 or hay_mas %}<nav aria-label="Páginas" class="filtros">{% if pagina > 1 %}<a href="{{ url_for('devoluciones.lista', pagina=pagina - 1) }}">Anteriores</a>{% endif %} <span>Página {{ pagina }}</span> {% if hay_mas %}<a href="{{ url_for('devoluciones.lista', pagina=pagina + 1) }}">Siguientes</a>{% endif %}</nav>{% endif %}
 <h2>Pedir una devolución</h2>
 {% if pedidos %}<form method="post" action="{{ url_for('devoluciones.crear') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

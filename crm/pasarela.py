@@ -124,6 +124,29 @@ class ProponerPedido(Argumentos):
     motivo: Texto
 
 
+class ConsultarArticulos(Argumentos):
+    pass
+
+
+class EncargarArticulo(Argumentos):
+    nombre: Texto
+    correo: Correo
+    articulo: Texto
+    unidades: int = Field(ge=1, le=20, strict=True)
+    mensaje: Largo = ""
+
+
+class AnotarVigilancia(Argumentos):
+    momento: Annotated[datetime, AfterValidator(anio_razonable)]
+    gravedad: Literal["ninguna", "baja", "media", "alta"]
+    lineas: int = Field(ge=0, le=2_000_000_000)
+    resumen: Largo
+    horas: Decimal = Field(ge=0, le=100_000, decimal_places=1)
+    disco: int = Field(ge=0, le=100)
+    memoria: int = Field(ge=0, le=100)
+    servicios: list[Texto] = Field(max_length=30)
+
+
 class RegistrarConsumo(Argumentos):
     modelo: Texto
     tokens_entrada: int = Field(ge=0, le=10_000_000)
@@ -133,9 +156,11 @@ class RegistrarConsumo(Argumentos):
 
 
 class Rechazo(Exception):
-    def __init__(self, codigo, motivo):
+    """`nota` es lo que se anota en el registro cuando el motivo repite algo que ha escrito quien llama."""
+
+    def __init__(self, codigo, motivo, nota=None):
         super().__init__(motivo)
-        self.codigo, self.motivo = codigo, motivo
+        self.codigo, self.motivo, self.nota = codigo, motivo, nota or motivo
 
 
 def filtrar(valor):
@@ -183,16 +208,18 @@ def reservar(con, cliente_id, inicio, motivo, origen):
         raise Rechazo(409, "ese hueco no está disponible")
     try:
         with con.transaction():
-            con.execute("INSERT INTO citas (cliente_id, inicio, fin, motivo, origen) VALUES (%s, %s, %s, %s, %s)",
-                        (cliente_id, inicio, inicio + DURACION, motivo, origen))
+            cita = con.execute("INSERT INTO citas (cliente_id, inicio, fin, motivo, origen) "
+                               "VALUES (%s, %s, %s, %s, %s) RETURNING id, inicio",
+                               (cliente_id, inicio, inicio + DURACION, motivo, origen)).fetchone()
     except psycopg.errors.ExclusionViolation:
         raise Rechazo(409, "ese hueco se acaba de ocupar") from None
-    return inicio
+    return cita
 
 
 def crear_cita(con, agente, a):
-    inicio = reservar(con, cliente_por_telefono(con, a.telefono), a.inicio, a.motivo, agente["nombre"])
-    return {"cita": inicio.strftime("%d/%m/%Y %H:%M"), "motivo": a.motivo}
+    cita = reservar(con, cliente_por_telefono(con, a.telefono), a.inicio, a.motivo, agente["nombre"])
+    return {"cita": cita["inicio"].astimezone(MADRID).strftime("%d/%m/%Y %H:%M"), "cita_id": cita["id"],
+            "motivo": a.motivo}
 
 
 def crear_incidencia(con, agente, a):
@@ -327,6 +354,42 @@ def proponer_pedido(con, agente, a):
     return {"pedido": f["id"], "total": float(total)}
 
 
+def articulos(con):
+    """Lo que se puede encargar: nombres del catálogo con existencias en un proveedor autorizado."""
+    return [f["nombre"] for f in con.execute(
+        "SELECT DISTINCT p.nombre FROM productos p JOIN proveedores v ON v.id = p.proveedor_id "
+        "WHERE v.autorizado AND p.existencias > 0 ORDER BY p.nombre").fetchall()]
+
+
+def consultar_articulos(con, agente, a):
+    """Nombres para el formulario de pedidos de la web. Sin precios ni proveedores, que son cosa del taller."""
+    return {"articulos": articulos(con)}
+
+
+def comprobar_encargo(con, a):
+    if a.articulo not in articulos(con):
+        raise Rechazo(404, "ese artículo no está disponible")
+    return f"Encargo de «{a.nombre}»: {a.unidades} x {a.articulo}. Al aprobarlo queda por servir; no se cobra nada"
+
+
+def encargar_articulo(con, agente, a):
+    """Pedido de un cliente. Al aprobarse queda anotado; el precio se le confirma antes de servirlo."""
+    comprobar_encargo(con, a)
+    f = con.execute("INSERT INTO encargos (nombre, correo, articulo, unidades, mensaje) VALUES (%s, %s, %s, %s, %s) "
+                    "RETURNING id", (a.nombre, a.correo, a.articulo, a.unidades, a.mensaje)).fetchone()
+    return {"encargo": f["id"]}
+
+
+def anotar_vigilancia(con, agente, a):
+    """Última vuelta del vigilante del servidor. Si se repite, solo se actualiza el estado del equipo."""
+    momento = a.momento.replace(tzinfo=MADRID) if a.momento.tzinfo is None else a.momento
+    con.execute("INSERT INTO vigilancia (momento, gravedad, lineas, resumen, horas, disco, memoria, servicios) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (momento) DO UPDATE SET disco = excluded.disco, "
+                "memoria = excluded.memoria, servicios = excluded.servicios, recibido = now()",
+                (momento, a.gravedad, a.lineas, filtrar(a.resumen), a.horas, a.disco, a.memoria, a.servicios))
+    return {"anotado": True}
+
+
 def registrar_consumo(con, agente, a):
     con.execute("INSERT INTO consumo (agente_id, modelo, tokens_entrada, tokens_salida, latencia_ms, medido) "
                 "VALUES (%s, %s, %s, %s, %s, %s)",
@@ -350,6 +413,9 @@ ACCIONES = {
                          "Aprueba el mensaje de {tipo} para el cliente {cliente_id}: «{asunto}»"),
     "buscar_productos": (BuscarProductos, buscar_productos, None),
     "proponer_pedido": (ProponerPedido, proponer_pedido, lambda con, a: comprobar_pedido(con, a)[1]),
+    "consultar_articulos": (ConsultarArticulos, consultar_articulos, None),
+    "encargar_articulo": (EncargarArticulo, encargar_articulo, comprobar_encargo),
+    "anotar_vigilancia": (AnotarVigilancia, anotar_vigilancia, None),
     "proponer_reparacion": (ProponerReparacion, proponer_reparacion, "Autoriza reparar {caso}: {averia}"),
 }
 
@@ -359,12 +425,29 @@ def guardable(texto):
     return "\x00" not in texto and not re.search(r"[\ud800-\udfff]", texto)
 
 
+def rastro(accion, argumentos, cuerpo, codigo):
+    """Lo que queda en el registro: qué campos llegaron y cuánto ocupaban, no lo que decían.
+
+    Los números de cita y de solicitud permiten llegar al dato, que se puede borrar; el registro no.
+    """
+    argumentos = argumentos if isinstance(argumentos, dict) else {}
+    conocidos = ACCIONES[accion][0].model_fields if accion in ACCIONES else ()
+    datos = {"campos": {k: len(str(argumentos[k])) for k in conocidos if k in argumentos}, "codigo": codigo}
+    if otros := len(set(argumentos) - set(conocidos)):
+        datos["campos_desconocidos"] = otros
+    return datos | {k: cuerpo[k] for k in ("cita_id", "solicitud") if k in cuerpo}
+
+
 def huella_token(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def errores_legibles(e):
-    return "; ".join(f"{'.'.join(map(str, x['loc'])) or 'argumentos'}: {x['type']}" for x in e.errors())[:300]
+def errores_legibles(e, con_desconocidos=True):
+    """Qué falla en cada campo. El nombre de un campo que no existe lo ha escrito quien llama."""
+    return "; ".join(
+        f"{'.'.join(map(str, x['loc'])) or 'argumentos'}: {x['type']}"
+        if con_desconocidos or x["type"] != "extra_forbidden" else "campo desconocido"
+        for x in e.errors())[:300]
 
 
 def procesar(con, agente, accion, argumentos, clave):
@@ -384,7 +467,8 @@ def procesar(con, agente, accion, argumentos, clave):
     try:
         a = esquema.model_validate(argumentos)
     except ValidationError as e:
-        raise Rechazo(422, f"argumentos no válidos: {errores_legibles(e)}") from None
+        raise Rechazo(422, f"argumentos no válidos: {errores_legibles(e)}",
+                      f"argumentos no válidos: {errores_legibles(e, False)}") from None
     if efecto:
         texto = efecto(con, a) if callable(efecto) else efecto.format(**a.model_dump())
         s = con.execute("INSERT INTO solicitudes (agente_id, accion, argumentos, efecto, clave) "
@@ -429,10 +513,10 @@ def ejecutar_accion():
             with con.transaction():
                 codigo, decision, motivo, cuerpo = procesar(con, agente, accion, argumentos, clave)
         except Rechazo as r:
-            codigo, decision, motivo, cuerpo = r.codigo, "denegada", r.motivo, {"error": r.motivo}
+            codigo, decision, motivo, cuerpo = r.codigo, "denegada", r.nota, {"error": r.motivo}
         caso = cuerpo.get("caso") or (argumentos.get("caso") if isinstance(argumentos, dict) else None)
-        anotar(con, actor, accion[:80], decision, motivo, str(caso)[:20] if caso else None,
-               {"argumentos": filtrar(argumentos), "codigo": codigo})
+        anotar(con, actor, accion[:80], decision, motivo, caso if re.fullmatch(r"INC-[0-9]{4,8}", str(caso)) else None,
+               rastro(accion, argumentos, cuerpo, codigo))
         con.execute("UPDATE agentes SET ultima_actividad = now() WHERE id = %s", (agente["id"],))
         if codigo in (429, 503):       # situación pasajera: se puede reintentar con la misma clave
             con.execute("DELETE FROM respuestas WHERE agente_id = %s AND clave = %s", (agente["id"], clave))
