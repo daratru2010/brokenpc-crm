@@ -1,0 +1,28 @@
+{% extends 'base.html' %}{% block titulo %}Devoluciones{% endblock %}
+{% macro euros(n) %}{{ '%.2f'|format(n)|replace('.', ',') }} €{% endmacro %}
+{% block cuerpo %}<h1>Devoluciones</h1>
+<p>Devoluciones simuladas al proveedor: no se mueve dinero. Plazo de 14 días desde el pedido.</p>
+{% if filas %}<div class="tabla"><table>
+<tr><th>Producto</th><th>Unidades</th><th>Motivo</th><th>Estado</th><th>Importe</th></tr>
+{% for d in filas %}<tr><td>{{ d.nombre }}</td><td class="num">{{ d.unidades }}</td><td>{{ d.motivo }}</td>
+<td>{{ d.estado }}{% if d.estado == 'pedida' %}
+  <form method="post" action="{{ url_for('devoluciones.resolver', ident=d.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="plano" name="decision" value="aceptar">Aceptar</button>
+    <button class="plano" name="decision" value="rechazar">Rechazar</button>
+  </form>{% endif %}</td>
+<td class="num">{{ euros(d.importe) }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="vacio">Todavía no hay devoluciones.</p>{% endif %}
+<h2>Pedir una devolución</h2>
+{% if pedidos %}<form method="post" action="{{ url_for('devoluciones.crear') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Pedido <select name="pedido">
+    {% for p in pedidos %}
+    <option value="{{ p.id }}">n.º {{ p.id }}: {{ p.unidades }} x {{ p.nombre }}</option>
+    {% endfor %}
+  </select></label>
+  <label>Unidades <input type="number" name="unidades" min="1" required></label>
+  <label>Motivo <input name="motivo" minlength="5" maxlength="300" required></label>
+  <button>Pedir devolución</button>
+</form>
+{% else %}<p class="vacio">No hay pedidos en plazo.</p>{% endif %}{% endblock %}
