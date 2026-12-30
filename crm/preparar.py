@@ -33,7 +33,8 @@ CLIENTES = [
 ]
 AGENTES = [
     ("voz", "Atiende llamadas y propone citas", ["consultar_disponibilidad", "crear_cita", "crear_incidencia"]),
-    ("chatbot", "Responde dudas con la documentación", ["crear_lead", "registrar_consumo"]),
+    ("chatbot", "Responde dudas con la documentación y recoge pedidos",
+     ["crear_lead", "registrar_consumo", "consultar_articulos", "encargar_articulo"]),
     ("n8n", "Convierte formularios en solicitudes de alta", ["crear_lead", "dejar_en_revision"]),
     ("ventas", "Ordena clientes potenciales y propone mensajes",
      ["consultar_potenciales", "proponer_mensaje", "registrar_consumo"]),
@@ -42,6 +43,7 @@ AGENTES = [
     ("compras", "Compara precios y propone pedidos", ["buscar_productos", "proponer_pedido", "registrar_consumo"]),
     ("mi-crm", "Busca clientes desde Claude Code", ["buscar_cliente"]),
     ("logs", "Resume registros de los servicios", ["crear_incidencia", "registrar_consumo"]),
+    ("moria", "Trae el informe del vigilante del servidor", ["anotar_vigilancia"]),
 ]
 
 
@@ -64,6 +66,15 @@ def sembrar(con, clave):
         ids[correo.split("@")[0]] = con.execute(
             "INSERT INTO usuarios (correo, nombre, rol, clave_hash) VALUES (%s, %s, %s, %s) RETURNING id",
             (correo, nombre, rol, generate_password_hash(clave))).fetchone()[0]
+    sembrar_clientes(con, ids)
+    for nombre, descripcion, permisos in AGENTES:
+        con.execute("INSERT INTO agentes (nombre, descripcion, permisos, responsable_id) VALUES (%s, %s, %s, %s)",
+                    (nombre, descripcion, permisos, ids["lucia"]))
+    return True
+
+
+def sembrar_clientes(con, ids):
+    """Clientes, incidencias y la próxima cita. `ids` lleva el id de cada empleado por su nombre de correo."""
     for nombre, correo, telefono, estado, propietario, nota, sector, desde in CLIENTES:
         cliente = con.execute(
             "INSERT INTO clientes (nombre, correo, telefono, estado, propietario_id, sector, cliente_desde) "
@@ -84,10 +95,6 @@ def sembrar(con, clave):
         dia += timedelta(days=1)
     con.execute("INSERT INTO citas (cliente_id, inicio, fin, motivo) VALUES (%s, %s, %s, 'Revisión mensual')",
                 (clinica, dia, dia + timedelta(minutes=30)))
-    for nombre, descripcion, permisos in AGENTES:
-        con.execute("INSERT INTO agentes (nombre, descripcion, permisos, responsable_id) VALUES (%s, %s, %s, %s)",
-                    (nombre, descripcion, permisos, ids["lucia"]))
-    return True
 
 
 def main():

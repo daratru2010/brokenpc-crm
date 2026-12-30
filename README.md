@@ -64,10 +64,11 @@ La pasarela comprueba, en este orden: credencial, parada de emergencia, revocaci
 ## Seguridad
 
 - La aplicación entra con `crm_app`, que no es dueño de las tablas ni puede saltarse las políticas. En cada transacción se indica el usuario y PostgreSQL decide qué filas existen.
-- El registro solo admite altas.
+- El registro solo admite altas. De cada petición guarda qué campos llegaron y su longitud, no lo que decían.
 - El contenedor web no es root, tiene el sistema de archivos en solo lectura y publica el puerto solo en 127.0.0.1. PostgreSQL no publica ninguno.
 - Las claves están en `.env`, que no se versiona.
 - Segundo factor con aplicación de autenticación (TOTP) y ocho códigos de recuperación. Con `CRM_DOBLE_FACTOR=1` es obligatorio, como en la copia pública. El secreto se deriva de `FLASK_SECRET_KEY`: con una copia de la base de datos no se generan códigos, y si esa clave cambia hay que activarlo otra vez, desde «Cambiar de móvil» con un código de recuperación.
+- Para dejar la demostración como al principio: `python -m crm.limpiar_demo --si`, con el rol dueño. Conserva cuentas, credenciales y registro.
 - Si alguien pierde el móvil y los códigos: `python -m crm.reiniciar_factor correo`, con la conexión del rol dueño. También quita el bloqueo diario por códigos fallidos. Queda anotado en el registro.
 - `docker compose --profile exterior up -d` abre una segunda puerta en 127.0.0.1:8091 para publicarla con HTTPS: exige el segundo factor, no deja activarlo ni cambiarlo desde fuera, no tiene API y sus intentos fallidos no bloquean la entrada interior.
 - Las migraciones se aplican antes de publicar el código que las usa.

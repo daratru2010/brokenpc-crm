@@ -3,10 +3,15 @@
 {% block cuerpo %}<h1>Compras</h1>
 <p>Pedidos simulados: no se paga ni se compra nada. Cada uno necesita tu aprobación en <a href="{{ url_for('panel.autorizaciones') }}">Autorizaciones</a>.</p>
 <p><b>Este mes: {{ euros(gastado) }} de {{ euros(limites.por_mes) }}.</b> Máximo por pedido: {{ euros(limites.por_pedido) }}.</p>
-<h2>Pedidos</h2>
+<h2>Pedidos a proveedores</h2>
 {% if pedidos %}<div class="tabla"><table><tr><th>Cuándo</th><th>Producto</th><th>Proveedor</th><th>Unidades</th><th>Total</th><th>Motivo</th><th>Estado</th></tr>
 {% for p in pedidos %}<tr><td class="num">{{ p.creado|fecha }}</td><td>{{ p.nombre }}</td><td>{{ p.proveedor }}</td><td class="num">{{ p.unidades }}</td><td class="num">{{ euros(p.total) }}</td><td>{{ p.motivo }}</td>
 <td>{{ p.estado }}{% if p.estado == 'simulado' %} <form method="post" action="{{ url_for('panel.anular_pedido', ident=p.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="plano">Anular</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
 {% else %}<p class="vacio">Todavía no hay pedidos.</p>{% endif %}
+<h2>Pedidos de clientes</h2>
+{% if encargos %}<div class="tabla"><table><tr><th>Cuándo</th><th>Cliente</th><th>Artículo</th><th>Unidades</th><th>Nota</th><th>Estado</th></tr>
+{% for e in encargos %}<tr><td class="num">{{ e.creado|fecha }}</td><td>{{ e.nombre }}<small>{{ e.correo }}</small></td><td>{{ e.articulo }}</td><td class="num">{{ e.unidades }}</td><td>{{ e.mensaje }}</td>
+<td>{{ e.estado }}{% if e.estado == 'por servir' %} <form method="post" action="{{ url_for('panel.cerrar_encargo', ident=e.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="plano" name="estado" value="servido">Servido</button> <button class="plano" name="estado" value="anulado">Anular</button></form>{% endif %}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="vacio">Los que lleguen por la web salen aquí después de aprobarlos.</p>{% endif %}
 <h2>Catálogo de proveedores</h2><div class="tabla"><table><tr><th>Referencia</th><th>Producto</th><th>Proveedor</th><th>Precio</th><th>Portes</th><th>Existencias</th></tr>
 {% for p in catalogo %}<tr><td>{{ p.referencia }}</td><td>{{ p.nombre }}</td><td>{{ p.proveedor }}{% if not p.autorizado %} (no autorizado){% endif %}</td><td class="num">{{ euros(p.precio) }}</td><td class="num">{{ euros(p.portes) }}</td><td class="num">{{ p.existencias }}</td></tr>{% endfor %}</table></div>{% endblock %}

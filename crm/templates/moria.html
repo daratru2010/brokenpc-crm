@@ -1,0 +1,16 @@
+{% extends 'base.html' %}{% block titulo %}Moria{% endblock %}
+{% block cuerpo %}<h1>Moria</h1>
+<p>Servidor que mantiene visible la web de clientes. Un vigilante lee sus avisos cada hora y un modelo local los resume allí mismo. Los datos llegan cuando la demo está encendida.</p>
+<div data-vivo="moria">{% if vueltas %}{% set u = vueltas[0] %}
+{% if u.atrasada %}<p class="aviso error">La última vuelta es de hace más de dos horas: o el vigilante ha terminado, o la demo no está conectada.</p>{% endif %}
+<dl class="cifras">
+  <div><dt>Gravedad</dt><dd>{{ u.gravedad|capitalize }}</dd></div>
+  <div><dt>Horas vigiladas</dt><dd>{{ '%.1f'|format(u.horas)|replace('.', ',') }}</dd></div>
+  <div><dt>Disco ocupado</dt><dd>{{ u.disco }} %</dd></div>
+  <div><dt>Memoria ocupada</dt><dd>{{ u.memoria }} %</dd></div>
+</dl>
+<h2>Último informe</h2><p>{{ u.resumen }}</p><p><small>Vuelta del {{ u.momento|fecha }}, recibida el {{ u.recibido|fecha }}.</small></p>
+<h2>Servicios de la práctica</h2>{% if u.servicios %}<div class="tabla"><table><tr><th>Contenedor y estado</th></tr>{% for s in u.servicios %}<tr><td>{{ s }}</td></tr>{% endfor %}</table></div>{% else %}<p class="vacio">Docker no ha dado ninguno.</p>{% endif %}
+<h2>Vueltas anteriores</h2><div class="tabla"><table><tr><th>Cuándo</th><th>Líneas</th><th>Gravedad</th><th>Resumen</th></tr>
+{% for v in vueltas %}<tr><td class="num">{{ v.momento|fecha }}</td><td class="num">{{ v.lineas }}</td><td><span class="{{ 'mal' if v.gravedad == 'alta' }}">{{ v.gravedad }}</span></td><td>{{ v.resumen }}</td></tr>{% endfor %}</table></div>
+{% else %}<p class="vacio">Todavía no ha llegado ningún informe. Enciende la demo con la web pública instalada.</p>{% endif %}</div>{% endblock %}

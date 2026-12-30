@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from flask import Flask, abort, flash, redirect, render_template, request, url_for
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
-from . import clientes, factor, panel, pasarela, sesion
+from . import clientes, devoluciones, factor, panel, pasarela, sesion
 from .bd import transaccion
 
 csrf = CSRFProtect()
@@ -32,7 +32,7 @@ def crear_app(**ajustes):
         raise RuntimeError("FLASK_SECRET_KEY falta o tiene menos de 32 caracteres")
     csrf.init_app(app)
     csrf.exempt(pasarela.bp)           # los agentes usan token en la cabecera, no cookies
-    for modulo in (sesion, factor, clientes, panel, pasarela):
+    for modulo in (sesion, factor, clientes, panel, devoluciones, pasarela):
         app.register_blueprint(modulo.bp)
 
     @app.template_filter("fecha")

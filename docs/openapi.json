@@ -618,6 +618,192 @@
                   },
                   {
                     "type": "object",
+                    "title": "consultar_articulos",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "consultar_articulos"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {},
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "encargar_articulo",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "encargar_articulo"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "nombre": {
+                            "maxLength": 160,
+                            "minLength": 3,
+                            "pattern": "^[^\\x00-\\x1f]+$",
+                            "title": "Nombre",
+                            "type": "string"
+                          },
+                          "correo": {
+                            "maxLength": 120,
+                            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+                            "title": "Correo",
+                            "type": "string"
+                          },
+                          "articulo": {
+                            "maxLength": 160,
+                            "minLength": 3,
+                            "pattern": "^[^\\x00-\\x1f]+$",
+                            "title": "Articulo",
+                            "type": "string"
+                          },
+                          "unidades": {
+                            "maximum": 20,
+                            "minimum": 1,
+                            "title": "Unidades",
+                            "type": "integer"
+                          },
+                          "mensaje": {
+                            "default": "",
+                            "maxLength": 2000,
+                            "pattern": "^[^\\x00]*$",
+                            "title": "Mensaje",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "nombre",
+                          "correo",
+                          "articulo",
+                          "unidades"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "title": "anotar_vigilancia",
+                    "required": [
+                      "accion",
+                      "argumentos",
+                      "clave"
+                    ],
+                    "properties": {
+                      "accion": {
+                        "const": "anotar_vigilancia"
+                      },
+                      "argumentos": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "momento": {
+                            "format": "date-time",
+                            "title": "Momento",
+                            "type": "string"
+                          },
+                          "gravedad": {
+                            "enum": [
+                              "ninguna",
+                              "baja",
+                              "media",
+                              "alta"
+                            ],
+                            "title": "Gravedad",
+                            "type": "string"
+                          },
+                          "lineas": {
+                            "maximum": 2000000000,
+                            "minimum": 0,
+                            "title": "Lineas",
+                            "type": "integer"
+                          },
+                          "resumen": {
+                            "maxLength": 2000,
+                            "pattern": "^[^\\x00]*$",
+                            "title": "Resumen",
+                            "type": "string"
+                          },
+                          "horas": {
+                            "anyOf": [
+                              {
+                                "maximum": 100000.0,
+                                "minimum": 0.0,
+                                "type": "number"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ],
+                            "title": "Horas"
+                          },
+                          "disco": {
+                            "maximum": 100,
+                            "minimum": 0,
+                            "title": "Disco",
+                            "type": "integer"
+                          },
+                          "memoria": {
+                            "maximum": 100,
+                            "minimum": 0,
+                            "title": "Memoria",
+                            "type": "integer"
+                          },
+                          "servicios": {
+                            "items": {
+                              "maxLength": 160,
+                              "minLength": 3,
+                              "pattern": "^[^\\x00-\\x1f]+$",
+                              "type": "string"
+                            },
+                            "maxItems": 30,
+                            "title": "Servicios",
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "momento",
+                          "gravedad",
+                          "lineas",
+                          "resumen",
+                          "horas",
+                          "disco",
+                          "memoria",
+                          "servicios"
+                        ],
+                        "type": "object"
+                      },
+                      "clave": {
+                        "type": "string",
+                        "pattern": "^[\\w.:-]{8,80}$",
+                        "description": "Única por petición: repetirla no repite la operación"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
                     "title": "proponer_reparacion",
                     "required": [
                       "accion",

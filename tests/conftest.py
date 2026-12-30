@@ -9,7 +9,8 @@ import pytest
 os.environ.setdefault("CLAVE_DEMO", "clave-de-prueba")
 
 CLAVE = os.environ["CLAVE_DEMO"]
-TABLAS = "usuarios, clientes, notas, incidencias, citas, agentes, solicitudes, respuestas, registro, consumo, pedidos"
+TABLAS = ("usuarios, clientes, notas, incidencias, citas, agentes, solicitudes, respuestas, registro, consumo, "
+          "pedidos, encargos, vigilancia")
 
 
 @pytest.fixture(scope="session")

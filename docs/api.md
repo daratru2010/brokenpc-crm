@@ -123,6 +123,41 @@ Necesita aprobación humana: responde 202 y el número de solicitud.
 | `precio_unitario` | número | Sí |
 | `motivo` | texto | Sí |
 
+### `consultar_articulos`
+
+Nombres para el formulario de pedidos de la web. Sin precios ni proveedores, que son cosa del taller.
+
+Sin argumentos.
+
+### `encargar_articulo`
+
+Pedido de un cliente. Al aprobarse queda anotado; el precio se le confirma antes de servirlo.
+
+Necesita aprobación humana: responde 202 y el número de solicitud.
+
+| Argumento | Tipo | Obligatorio |
+|---|---|---|
+| `nombre` | texto | Sí |
+| `correo` | texto | Sí |
+| `articulo` | texto | Sí |
+| `unidades` | entero | Sí |
+| `mensaje` | texto | No |
+
+### `anotar_vigilancia`
+
+Última vuelta del vigilante del servidor. Si se repite, solo se actualiza el estado del equipo.
+
+| Argumento | Tipo | Obligatorio |
+|---|---|---|
+| `momento` | texto | Sí |
+| `gravedad` | `ninguna` o `baja` o `media` o `alta` | Sí |
+| `lineas` | entero | Sí |
+| `resumen` | texto | Sí |
+| `horas` | número | Sí |
+| `disco` | entero | Sí |
+| `memoria` | entero | Sí |
+| `servicios` | texto | Sí |
+
 ### `proponer_reparacion`
 
 Al aprobarse, el caso pasa a «en curso». La reparación la ejecuta el ensayador en el laboratorio.

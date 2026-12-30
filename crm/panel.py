@@ -2,17 +2,17 @@
 import csv
 import io
 import time
-from datetime import datetime
 
 from flask import Blueprint, Response, abort, flash, g, redirect, render_template, request, url_for
 
 from .bd import anotar, transaccion
-from .pasarela import ACCIONES, decidir, gastado_este_mes
+from .pasarela import ACCIONES, decidir, filtrar, gastado_este_mes
 from .sesion import con_sesion, solo_responsable
 
 bp = Blueprint("panel", __name__)
 ATIENDEN = ("recepcion", "responsable")
-LLEGA = {"crear_cita": "Cita", "crear_lead": "Solicitud", "crear_incidencia": "Incidencia", "proponer_pedido": "Pedido"}
+LLEGA = {"crear_cita": "Cita", "crear_lead": "Solicitud", "crear_incidencia": "Incidencia", "proponer_pedido": "Compra",
+         "encargar_articulo": "Pedido"}
 
 
 @bp.app_context_processor
@@ -42,19 +42,25 @@ def resumen():
         citas = con.execute("SELECT t.inicio, t.motivo, c.nombre AS cliente FROM citas t JOIN clientes c "
                             "ON c.id = t.cliente_id WHERE t.estado = 'confirmada' AND t.fin > now() "
                             "ORDER BY t.inicio LIMIT 5").fetchall()
-        # El registro solo lo ve la responsable: para los demás esta lista sale vacía. Una solicitud y su apunte se
-        # guardan en la misma transacción, así que comparten la hora
-        nuevo = con.execute("SELECT r.id, r.momento, r.actor, r.accion, r.caso, r.datos->'argumentos' AS datos, "
-                            "s.estado FROM registro r LEFT JOIN solicitudes s ON s.creada = r.momento "
-                            "AND s.accion = r.accion WHERE r.accion = ANY(%s) "
-                            "AND r.decision IN ('permitida', 'pendiente') AND r.actor LIKE 'agente:%%' "
+        # El registro solo lo ve la responsable: para los demás esta lista sale vacía. El registro no guarda lo que
+        # decía cada petición: se busca en la cita, la solicitud o la incidencia. Si se han borrado, no sale
+        nuevo = con.execute("SELECT r.id, r.momento, r.actor, r.accion, i.caso, s.estado, t.inicio AS cuando, "
+                            "coalesce(t.motivo, i.titulo) AS texto, s.argumentos AS datos FROM registro r "
+                            "LEFT JOIN citas t ON r.accion = 'crear_cita' AND t.id = (r.datos->>'cita_id')::int "
+                            "LEFT JOIN solicitudes s ON s.id = (r.datos->>'solicitud')::int "
+                            "LEFT JOIN incidencias i ON r.accion = 'crear_incidencia' AND i.caso = r.caso "
+                            "WHERE r.accion = ANY(%s) AND r.decision IN ('permitida', 'pendiente') "
+                            "AND r.actor LIKE 'agente:%%' AND coalesce(t.id, s.id, i.id) IS NOT NULL "
                             "AND r.momento > now() - interval '1 day' ORDER BY r.id DESC LIMIT 6",
                             (list(LLEGA),)).fetchall()
     for f in nuevo:
         f["tipo"] = LLEGA[f["accion"]]
         f["agente"] = f["actor"].removeprefix("agente:")
-        inicio = f["datos"].get("inicio")
-        f["cuando"] = datetime.fromisoformat(inicio) if inicio else None
+        if (d := f["datos"]) is not None:
+            partes = {"crear_lead": ("nombre", "mensaje"), "proponer_pedido": ("motivo",)}.get(f["accion"], ())
+            f["texto"] = filtrar(". ".join(str(d[k]) for k in partes if d.get(k)))
+            if f["accion"] == "encargar_articulo":
+                f["texto"] = f"{filtrar(d['nombre'])}: {d['unidades']} x {d['articulo']}"
     return render_template("resumen.html", n=n, casos=casos, citas=citas, nuevo=nuevo)
 
 
@@ -135,7 +141,33 @@ def compras():
                                "JOIN proveedores v ON v.id = p.proveedor_id ORDER BY p.nombre, p.precio").fetchall()
         limites = con.execute("SELECT por_pedido, por_mes FROM limites_compra").fetchone()
         gastado = gastado_este_mes(con)
-    return render_template("compras.html", pedidos=pedidos, catalogo=catalogo, limites=limites, gastado=gastado)
+        encargos = con.execute("SELECT * FROM encargos ORDER BY estado <> 'por servir', id DESC LIMIT 100").fetchall()
+    return render_template("compras.html", pedidos=pedidos, catalogo=catalogo, limites=limites, gastado=gastado,
+                           encargos=encargos)
+
+
+@bp.post("/encargos/<int:ident>")
+@solo_responsable
+def cerrar_encargo(ident):
+    estado = request.form.get("estado")
+    if estado not in ("servido", "anulado"):
+        abort(400)
+    with transaccion(g.usuario["id"]) as con:
+        if not con.execute("UPDATE encargos SET estado = %s WHERE id = %s AND estado = 'por servir' RETURNING id",
+                           (estado, ident)).fetchone():
+            abort(404)
+        anotar(con, f"usuario:{g.usuario['nombre']}", "cerrar encargo", "permitida", estado, datos={"encargo": ident})
+    return redirect(url_for("panel.compras"))
+
+
+@bp.get("/moria")
+@solo_responsable
+def moria():
+    """Lo último que contó el vigilante del servidor. Llega con la demo encendida; aquí no se conecta a nada."""
+    with transaccion(g.usuario["id"]) as con:
+        vueltas = con.execute("SELECT *, now() - momento > interval '2 hours' AS atrasada FROM vigilancia "
+                              "ORDER BY momento DESC LIMIT 24").fetchall()
+    return render_template("moria.html", vueltas=vueltas)
 
 
 @bp.post("/compras/<int:ident>/anular")
